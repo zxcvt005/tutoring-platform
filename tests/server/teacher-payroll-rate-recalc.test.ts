@@ -222,8 +222,45 @@ describe("unpaid payroll rate recalc", () => {
 
     const preview = await previewUnpaidPayrollRateRecalc(t.db, director, "t1");
     expect(preview.willAdjustCount).toBe(0);
+    const skipped = preview.items.filter(
+      (i) => i.status === "skipped_partially_paid"
+    );
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]!.reason).toMatch(/Частично оплачено/i);
+    expect(skipped[0]!.deltaKopecks).toBe(0);
+
+    const before = await t.db
+      .select()
+      .from(teacherPayrollEntries)
+      .where(eq(teacherPayrollEntries.teacherId, "t1"));
+    const netBefore = before
+      .filter((r) => r.entryType === "accrual" || r.entryType === "adjustment")
+      .reduce((s, r) => s + r.amountKopecks, 0);
+    expect(netBefore).toBe(30_000);
+
+    const applied = await applyUnpaidPayrollRateRecalc(t.db, director, {
+      teacherId: "t1",
+      confirm: true,
+    });
+    expect(applied.report.adjusted).toBe(0);
+
+    const after = await t.db
+      .select()
+      .from(teacherPayrollEntries)
+      .where(eq(teacherPayrollEntries.teacherId, "t1"));
+    const netAfter = after
+      .filter((r) => r.entryType === "accrual" || r.entryType === "adjustment")
+      .reduce((s, r) => s + r.amountKopecks, 0);
+    expect(netAfter).toBe(30_000);
     expect(
-      preview.items.some((i) => i.status === "skipped_partially_paid")
-    ).toBe(true);
+      after.filter((r) => r.idempotencyKey?.startsWith("rate_recalc:"))
+    ).toHaveLength(0);
+
+    const again = await applyUnpaidPayrollRateRecalc(t.db, director, {
+      teacherId: "t1",
+      confirm: true,
+    });
+    expect(again.report.adjusted).toBe(0);
+    expect(again.preview.willAdjustCount).toBe(0);
   });
 });

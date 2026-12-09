@@ -351,6 +351,42 @@ export type ConfirmPaidInput = {
   raw?: unknown;
 };
 
+async function loadPaidConfirmResult(
+  db: AppDb,
+  ctx: CommerceActor,
+  paymentId: string
+) {
+  const [pay] = await db
+    .select({
+      id: payments.id,
+      organizationId: payments.organizationId,
+      status: payments.status,
+      orderId: payments.orderId,
+    })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.id, paymentId),
+        eq(payments.organizationId, ctx.organizationId)
+      )
+    )
+    .limit(1);
+  if (!pay || pay.status !== "paid") return null;
+  const [order] = await db
+    .select({ creditLedgerEntryId: lessonOrders.creditLedgerEntryId })
+    .from(lessonOrders)
+    .where(eq(lessonOrders.id, pay.orderId))
+    .limit(1);
+  return {
+    ok: true as const,
+    alreadyPaid: true as const,
+    paymentId: pay.id,
+    orderId: pay.orderId,
+    ledgerEntryId: order?.creditLedgerEntryId ?? null,
+    organizationId: pay.organizationId,
+  };
+}
+
 export async function confirmPaidFromBank(
   db: AppDb,
   ctx: CommerceActor,
@@ -360,142 +396,163 @@ export async function confirmPaidFromBank(
     throw validationError("Укажите paymentId или operationId");
   }
 
-  return db.transaction(async (tx) => {
-    let pay: typeof payments.$inferSelect | undefined;
-    if (input.paymentId) {
-      await tx.execute(
-        sql`select id from payments where id = ${input.paymentId} for update`
-      );
-      const [row] = await tx
-        .select()
-        .from(payments)
-        .where(
-          and(
-            eq(payments.id, input.paymentId),
-            eq(payments.organizationId, ctx.organizationId)
-          )
-        )
-        .limit(1);
-      pay = row;
-    } else if (input.operationId) {
-      await tx.execute(
-        sql`select id from payments where external_id = ${input.operationId} for update`
-      );
-      const [row] = await tx
-        .select()
-        .from(payments)
-        .where(
-          and(
-            eq(payments.externalId, input.operationId),
-            eq(payments.organizationId, ctx.organizationId)
-          )
-        )
-        .limit(1);
-      pay = row;
-    }
-    if (!pay) throw notFound("Платёж не найден");
-    if (pay.status === "paid") {
-      return {
-        ok: true as const,
-        alreadyPaid: true as const,
-        paymentId: pay.id,
-        organizationId: pay.organizationId,
-      };
-    }
-    if (pay.status === "refunded") {
-      throw badRequest("Платёж уже возвращён");
-    }
-    if (!moneyEqual(Number(pay.amount), input.amount)) {
-      throw badRequest("Сумма платежа не совпадает с заказом");
-    }
-
-    await tx.execute(
-      sql`select id from lesson_orders where id = ${pay.orderId} for update`
-    );
-    const [order] = await tx
-      .select()
-      .from(lessonOrders)
-      .where(eq(lessonOrders.id, pay.orderId))
-      .limit(1);
-    if (!order) throw notFound("Заказ не найден");
-
-    const now = new Date();
-    await tx
-      .update(payments)
-      .set({
-        status: "paid",
-        paidAt: now,
-        metadata: {
-          ...(pay.metadata ?? {}),
-          bankConfirmRaw: input.raw ?? null,
-        },
-        updatedAt: now,
-      })
-      .where(eq(payments.id, pay.id));
-
-    await tx
-      .update(lessonOrders)
-      .set({
-        status: "paid",
-        paidAt: now,
-        updatedAt: now,
-      })
-      .where(eq(lessonOrders.id, order.id));
-
-    let ledgerId = order.creditLedgerEntryId;
-    if (!ledgerId) {
-      if (!order.studentId) {
-        throw badRequest(
-          "Нельзя зачислить занятия: заказ отвязан от удалённого ученика"
+  try {
+    const result = await db.transaction(async (tx) => {
+      let pay: typeof payments.$inferSelect | undefined;
+      if (input.paymentId) {
+        await tx.execute(
+          sql`select id from payments where id = ${input.paymentId} for update`
         );
+        const [row] = await tx
+          .select()
+          .from(payments)
+          .where(
+            and(
+              eq(payments.id, input.paymentId),
+              eq(payments.organizationId, ctx.organizationId)
+            )
+          )
+          .limit(1);
+        pay = row;
+      } else if (input.operationId) {
+        await tx.execute(
+          sql`select id from payments where external_id = ${input.operationId} for update`
+        );
+        const [row] = await tx
+          .select()
+          .from(payments)
+          .where(
+            and(
+              eq(payments.externalId, input.operationId),
+              eq(payments.organizationId, ctx.organizationId)
+            )
+          )
+          .limit(1);
+        pay = row;
+        // Ссылка могла обновиться: ищем prior* и блокируем по id.
+        if (!pay) {
+          const prior = await findPaymentForWebhook(tx as unknown as AppDb, {
+            operationId: input.operationId,
+          });
+          if (prior && prior.organizationId === ctx.organizationId) {
+            await tx.execute(
+              sql`select id from payments where id = ${prior.id} for update`
+            );
+            const [locked] = await tx
+              .select()
+              .from(payments)
+              .where(eq(payments.id, prior.id))
+              .limit(1);
+            pay = locked;
+          }
+        }
       }
-      ledgerId = newId("sll");
-      await tx.insert(studentLessonLedger).values({
-        id: ledgerId,
-        organizationId: ctx.organizationId,
-        studentId: order.studentId,
-        directionId: order.directionId,
-        delta: order.lessonsCount,
-        reason: "purchase",
-        orderId: order.id,
-        actorUserId: ctx.userId,
-        note: null,
-        createdAt: now,
-      });
+      if (!pay) throw notFound("Платёж не найден");
+      if (pay.status === "paid") {
+        return {
+          ok: true as const,
+          alreadyPaid: true as const,
+          paymentId: pay.id,
+          organizationId: pay.organizationId,
+        };
+      }
+      if (pay.status === "refunded") {
+        throw badRequest("Платёж уже возвращён");
+      }
+      if (!moneyEqual(Number(pay.amount), input.amount)) {
+        throw badRequest("Сумма платежа не совпадает с заказом");
+      }
+
+      await tx.execute(
+        sql`select id from lesson_orders where id = ${pay.orderId} for update`
+      );
+      const [order] = await tx
+        .select()
+        .from(lessonOrders)
+        .where(eq(lessonOrders.id, pay.orderId))
+        .limit(1);
+      if (!order) throw notFound("Заказ не найден");
+
+      const now = new Date();
+      await tx
+        .update(payments)
+        .set({
+          status: "paid",
+          paidAt: now,
+          metadata: {
+            ...(pay.metadata ?? {}),
+            bankConfirmRaw: input.raw ?? null,
+          },
+          updatedAt: now,
+        })
+        .where(
+          and(eq(payments.id, pay.id), eq(payments.status, "pending"))
+        );
+
       await tx
         .update(lessonOrders)
         .set({
-          creditLedgerEntryId: ledgerId,
-          creditedAt: now,
+          status: "paid",
+          paidAt: now,
           updatedAt: now,
         })
         .where(eq(lessonOrders.id, order.id));
-    }
 
-    await tx.insert(auditLog).values({
-      id: newId("audit"),
-      organizationId: ctx.organizationId,
-      actorUserId: ctx.userId,
-      action: "lesson_order_paid",
-      entityType: "payment",
-      entityId: pay.id,
-      payload: {
+      let ledgerId = order.creditLedgerEntryId;
+      if (!ledgerId) {
+        if (!order.studentId) {
+          throw badRequest(
+            "Нельзя зачислить занятия: заказ отвязан от удалённого ученика"
+          );
+        }
+        ledgerId = newId("sll");
+        await tx.insert(studentLessonLedger).values({
+          id: ledgerId,
+          organizationId: ctx.organizationId,
+          studentId: order.studentId,
+          directionId: order.directionId,
+          delta: order.lessonsCount,
+          reason: "purchase",
+          orderId: order.id,
+          actorUserId: ctx.userId,
+          note: null,
+          createdAt: now,
+        });
+        await tx
+          .update(lessonOrders)
+          .set({
+            creditLedgerEntryId: ledgerId,
+            creditedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(lessonOrders.id, order.id));
+      }
+
+      await tx.insert(auditLog).values({
+        id: newId("audit"),
+        organizationId: ctx.organizationId,
+        actorUserId: ctx.userId,
+        action: "lesson_order_paid",
+        entityType: "payment",
+        entityId: pay.id,
+        payload: {
+          orderId: order.id,
+          amount: Number(pay.amount),
+          operationId: pay.externalId,
+          raw: input.raw ?? null,
+        },
+      });
+
+      return {
+        ok: true as const,
+        alreadyPaid: false as const,
+        paymentId: pay.id,
         orderId: order.id,
-        amount: Number(pay.amount),
-        operationId: pay.externalId,
-        raw: input.raw ?? null,
-      },
+        ledgerEntryId: ledgerId,
+        organizationId: pay.organizationId,
+      };
     });
 
-    return {
-      ok: true as const,
-      alreadyPaid: false as const,
-      paymentId: pay.id,
-      orderId: order.id,
-      ledgerEntryId: ledgerId,
-      organizationId: pay.organizationId,
-    };
-  }).then(async (result) => {
     const { safeEnsureIncomeSettlementDocument } = await import(
       "@/server/services/settlement-documents-service"
     );
@@ -504,7 +561,24 @@ export async function confirmPaidFromBank(
       organizationId: result.organizationId,
     });
     return result;
-  });
+  } catch (err) {
+    // Гонка двух webhook: второй insert purchase ломается на sll_purchase_per_order_uidx.
+    if (isUniqueViolation(err) && (input.paymentId || input.operationId)) {
+      if (input.paymentId) {
+        const paid = await loadPaidConfirmResult(db, ctx, input.paymentId);
+        if (paid) return paid;
+      }
+      const found = await findPaymentForWebhook(db, {
+        paymentLinkId: null,
+        operationId: input.operationId ?? null,
+      });
+      if (found) {
+        const paid = await loadPaidConfirmResult(db, ctx, found.id);
+        if (paid) return paid;
+      }
+    }
+    throw err;
+  }
 }
 
 export async function refreshPaymentStatus(

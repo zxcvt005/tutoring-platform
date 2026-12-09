@@ -847,7 +847,7 @@ function RateRecalcDialog({
           <p className="text-sm text-destructive">{error}</p>
         ) : preview ? (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2 text-sm">
+            <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
               <Metric
                 label="К изменению"
                 value={String(preview.willAdjustCount)}
@@ -856,6 +856,21 @@ function RateRecalcDialog({
                 label="Суммарная дельта"
                 value={formatKopecksRu(preview.totalDeltaKopecks)}
                 danger={preview.totalDeltaKopecks < 0}
+              />
+              <Metric
+                label="Частично оплачено (пропуск)"
+                value={String(
+                  preview.items.filter((i) => i.status === "skipped_partially_paid")
+                    .length
+                )}
+              />
+              <Metric
+                label="Без изменений / блок"
+                value={String(
+                  preview.items.filter(
+                    (i) => i.status === "unchanged" || i.status === "blocked"
+                  ).length
+                )}
               />
             </div>
             {preview.items.length === 0 ? (
