@@ -107,6 +107,12 @@ export async function createLessonSchedule(
       "Занятие может быть только с одним учеником. Для параллельных уроков создайте отдельные записи расписания."
     );
   }
+  {
+    const { assertStudentsAllowNewLessons } = await import(
+      "@/server/services/learning-access"
+    );
+    await assertStudentsAllowNewLessons(db, ctx.organizationId, studentIds);
+  }
   const weekdays = [...new Set(input.weekdays)].filter((d) => d >= 1 && d <= 7);
   if (weekdays.length === 0) throw validationError("Укажите дни недели");
   if (!/^\d{1,2}:\d{2}$/.test(input.startTime.trim())) {

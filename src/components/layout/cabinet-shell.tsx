@@ -12,6 +12,7 @@ import { ChatWidget } from "@/components/chat/chat-widget";
 import { NotesWidget } from "@/components/notes/notes-widget";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { ImpersonationBanner } from "@/components/layout/impersonation-banner";
+import { SessionExpiredBanner } from "@/components/layout/session-expired-banner";
 import { Button } from "@/components/ui/button";
 import {
   HintTooltip,
@@ -77,6 +78,7 @@ export function CabinetShell({
     <TooltipProvider delay={300} closeDelay={80}>
     <div className="flex min-h-full flex-1 flex-col overflow-x-hidden bg-background">
       <ImpersonationBanner />
+      <SessionExpiredBanner />
       <div
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 overflow-x-hidden",

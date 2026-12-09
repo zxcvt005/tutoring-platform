@@ -94,6 +94,41 @@ export async function apiFeatures(): Promise<AuthFeatures> {
   return parseJson(res);
 }
 
+export async function apiRequestPasswordReset(email: string) {
+  const headers = await mutatingHeaders();
+  const res = await fetch("/api/auth/password-reset/request", {
+    method: "POST",
+    headers,
+    credentials: "include",
+    body: JSON.stringify({ email }),
+  });
+  return parseJson<{ message: string }>(res);
+}
+
+export async function apiPasswordResetStatus(token: string) {
+  const res = await fetch(
+    `/api/auth/password-reset/status?token=${encodeURIComponent(token)}`,
+    { credentials: "include" }
+  );
+  return parseJson<{ valid: boolean; message: string }>(res);
+}
+
+export async function apiConfirmPasswordReset(input: {
+  token: string;
+  password: string;
+  passwordConfirm: string;
+}) {
+  const headers = await mutatingHeaders();
+  const res = await fetch("/api/auth/password-reset/confirm", {
+    method: "POST",
+    headers,
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+  clearCsrfCache();
+  return parseJson<{ message: string }>(res);
+}
+
 export async function apiLogin(email: string, password: string) {
   const headers = await mutatingHeaders();
   const res = await fetch("/api/auth/login", {
@@ -113,15 +148,28 @@ export async function apiLogin(email: string, password: string) {
   return result;
 }
 
+/**
+ * Выход должен работать даже при истёкшей сессии.
+ * Logout API проверяет только Origin (без CSRF), поэтому не блокируемся на токене.
+ */
 export async function apiLogout() {
   try {
-    const headers = await mutatingHeaders();
+    let headers: Record<string, string> = {
+      "content-type": "application/json",
+    };
+    try {
+      headers = await mutatingHeaders();
+    } catch {
+      /* CSRF недоступен — продолжаем выход по Origin */
+    }
     await fetch("/api/auth/logout", {
       method: "POST",
       headers,
       credentials: "include",
       body: "{}",
     });
+  } catch {
+    /* Сеть/сервер: локальное состояние всё равно очистит вызывающий код */
   } finally {
     clearCsrfCache();
   }

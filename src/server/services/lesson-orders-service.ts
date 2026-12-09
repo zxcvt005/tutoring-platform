@@ -289,6 +289,33 @@ export async function createCheckout(
     paymentLinkId: linkId,
   });
 
+  const prevMeta =
+    pending.payment.metadata &&
+    typeof pending.payment.metadata === "object" &&
+    !Array.isArray(pending.payment.metadata)
+      ? (pending.payment.metadata as Record<string, unknown>)
+      : {};
+  const priorOperationIds = Array.isArray(prevMeta.priorOperationIds)
+    ? prevMeta.priorOperationIds.filter((x): x is string => typeof x === "string")
+    : [];
+  const priorPaymentLinkIds = Array.isArray(prevMeta.priorPaymentLinkIds)
+    ? prevMeta.priorPaymentLinkIds.filter(
+        (x): x is string => typeof x === "string"
+      )
+    : [];
+  if (
+    pending.payment.externalId &&
+    !priorOperationIds.includes(pending.payment.externalId)
+  ) {
+    priorOperationIds.push(pending.payment.externalId);
+  }
+  if (
+    pending.payment.paymentLinkId &&
+    !priorPaymentLinkIds.includes(pending.payment.paymentLinkId)
+  ) {
+    priorPaymentLinkIds.push(pending.payment.paymentLinkId);
+  }
+
   const now = new Date();
   await db
     .update(payments)
@@ -296,9 +323,13 @@ export async function createCheckout(
       externalId: bank.operationId,
       paymentLinkId: linkId,
       metadata: {
+        ...prevMeta,
         source: "student_checkout",
         checkoutUrl: bank.paymentLink,
         bankRaw: bank.raw,
+        // Старые ссылки/operationId сохраняем: webhook по ним всё ещё может прийти.
+        priorOperationIds,
+        priorPaymentLinkIds,
       },
       updatedAt: now,
     })
@@ -1023,7 +1054,30 @@ export async function findPaymentForWebhook(
     .from(payments)
     .where(or(...clauses))
     .limit(1);
-  return pay ?? null;
+  if (pay) return pay;
+
+  // Повторный checkout перезаписывает externalId/paymentLinkId — ищем среди prior*.
+  if (input.operationId) {
+    const [byPriorOp] = await db
+      .select()
+      .from(payments)
+      .where(
+        sql`${payments.metadata} -> 'priorOperationIds' ? ${input.operationId}`
+      )
+      .limit(1);
+    if (byPriorOp) return byPriorOp;
+  }
+  if (input.paymentLinkId) {
+    const [byPriorLink] = await db
+      .select()
+      .from(payments)
+      .where(
+        sql`${payments.metadata} -> 'priorPaymentLinkIds' ? ${input.paymentLinkId}`
+      )
+      .limit(1);
+    if (byPriorLink) return byPriorLink;
+  }
+  return null;
 }
 
 export function isTochkaConfigured(): boolean {

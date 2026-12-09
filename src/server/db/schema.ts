@@ -95,6 +95,33 @@ export const sessions = pgTable("sessions", {
   index("sessions_impersonator_idx").on(t.impersonatorUserId),
 ]);
 
+/**
+ * Одноразовые токены восстановления пароля.
+ * В URL — сырой токен; в БД — sha256(token).
+ */
+export const passwordResetTokens = pgTable(
+  "password_reset_tokens",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    requestIp: text("request_ip"),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("password_reset_tokens_hash_uidx").on(t.tokenHash),
+    index("password_reset_tokens_user_idx").on(t.userId),
+    index("password_reset_tokens_expires_idx").on(t.expiresAt),
+  ]
+);
+
 export const teachers = pgTable("teachers", {
   id: text("id").primaryKey(),
   organizationId: text("organization_id")
@@ -1681,6 +1708,7 @@ export const theoryAssignments = pgTable(
  * Текущие ставки заработка преподавателя за слот:
  * ключ — число фактически присутствовавших (1–5), значение — копейки.
  * Исторические начисления хранят снимок и не пересчитываются при смене ставок.
+ * Версии с датой начала — teacher_pay_rate_versions.
  */
 export const teacherPayRates = pgTable(
   "teacher_pay_rates",
@@ -1706,6 +1734,45 @@ export const teacherPayRates = pgTable(
     check(
       "teacher_pay_rates_amount_check",
       sql`${t.amountKopecks} >= 0`
+    ),
+  ]
+);
+
+/**
+ * История ставок преподавателя с датой начала действия (календарный день Москвы).
+ * Для слота берётся версия с максимальным effective_from ≤ даты слота.
+ * Уже созданные начисления не переписываются (используют rates_snapshot).
+ */
+export const teacherPayRateVersions = pgTable(
+  "teacher_pay_rate_versions",
+  {
+    id: text("id").primaryKey(),
+    teacherId: text("teacher_id")
+      .notNull()
+      .references(() => teachers.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** YYYY-MM-DD по Москве */
+    effectiveFrom: text("effective_from").notNull(),
+    rates: jsonb("rates").$type<Record<string, number>>().notNull(),
+    createdByUserId: text("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("tprv_teacher_effective_uidx").on(
+      t.teacherId,
+      t.effectiveFrom
+    ),
+    index("tprv_teacher_effective_idx").on(t.teacherId, t.effectiveFrom),
+    index("tprv_org_idx").on(t.organizationId),
+    check(
+      "tprv_effective_from_check",
+      sql`${t.effectiveFrom} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`
     ),
   ]
 );
@@ -3411,6 +3478,7 @@ export const schema = {
   users,
   memberships,
   sessions,
+  passwordResetTokens,
   teachers,
   students,
   studentAvailabilitySlots,
@@ -3458,6 +3526,7 @@ export const schema = {
   theoryAssignments,
   materialOrigins,
   teacherPayRates,
+  teacherPayRateVersions,
   teacherPayrollSlots,
   teacherPayrollEntries,
   studentSalesProfiles,

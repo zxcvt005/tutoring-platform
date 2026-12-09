@@ -85,7 +85,10 @@ import {
   notFound,
   validationError,
 } from "@/server/errors";
-import { settleLessonPayroll } from "@/server/services/teacher-payroll-service";
+import {
+  settleLessonPayroll,
+  settleTeacherSlotPayroll,
+} from "@/server/services/teacher-payroll-service";
 import {
   reviewAssignment,
   saveDraft,
@@ -663,6 +666,32 @@ export async function upsertLesson(
   }
 
   const [existing] = await db.select().from(lessons).where(eq(lessons.id, id)).limit(1);
+  // Новые занятия и добавление новых учеников — не для paused/archived.
+  // Существующие занятия paused-ученика можно править (история/перенос).
+  {
+    const { assertStudentsAllowNewLessons } = await import(
+      "@/server/services/learning-access"
+    );
+    if (!existing) {
+      if (lesson.status !== "cancelled") {
+        await assertStudentsAllowNewLessons(
+          db,
+          ctx.organizationId,
+          studentIds
+        );
+      }
+    } else if (lesson.status !== "cancelled") {
+      const prevLinks = await db
+        .select({ studentId: lessonStudents.studentId })
+        .from(lessonStudents)
+        .where(eq(lessonStudents.lessonId, id));
+      const prev = new Set(prevLinks.map((l) => l.studentId));
+      const added = studentIds.filter((sid) => !prev.has(sid));
+      if (added.length > 0) {
+        await assertStudentsAllowNewLessons(db, ctx.organizationId, added);
+      }
+    }
+  }
   // Новое planned-занятие нельзя ставить в прошлое
   if (
     !existing &&
@@ -716,6 +745,13 @@ export async function upsertLesson(
     status: lesson.status,
     updatedAt: new Date(),
   };
+  const previousSlot =
+    existing &&
+    (existing.teacherId !== lesson.teacherId ||
+      existing.startsAt.getTime() !== new Date(lesson.startsAt).getTime())
+      ? { teacherId: existing.teacherId, startsAt: existing.startsAt }
+      : null;
+
   if (existing) {
     if (existing.organizationId !== ctx.organizationId) throw forbidden();
     if (existing.scheduleId && existing.scheduleOccurrenceKey) {
@@ -755,6 +791,10 @@ export async function upsertLesson(
     );
   }
   if (lesson.status === "cancelled") {
+    await settleLessonPayroll(db, ctx, id);
+  } else if (previousSlot) {
+    // Перенос слота: закрыть/пересчитать старый ключ зарплаты и новый.
+    await settleTeacherSlotPayroll(db, ctx, previousSlot);
     await settleLessonPayroll(db, ctx, id);
   }
   return { ok: true, id };
@@ -3147,6 +3187,9 @@ export async function setTeacherPayRatesAction(
   return setTeacherPayRates(db, ctx, {
     teacherId: String(payload.teacherId),
     rates,
+    effectiveFrom: payload.effectiveFrom
+      ? String(payload.effectiveFrom)
+      : undefined,
   });
 }
 
@@ -3216,6 +3259,35 @@ export async function previewPayrollBackfillAction(
     ctx,
     payload.teacherId ? String(payload.teacherId) : undefined
   );
+}
+
+export async function previewUnpaidPayrollRateRecalcAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { previewUnpaidPayrollRateRecalc } = await import(
+    "@/server/services/teacher-payroll-service"
+  );
+  return previewUnpaidPayrollRateRecalc(db, ctx, String(payload.teacherId));
+}
+
+export async function applyUnpaidPayrollRateRecalcAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { applyUnpaidPayrollRateRecalc } = await import(
+    "@/server/services/teacher-payroll-service"
+  );
+  const slotIds = Array.isArray(payload.slotIds)
+    ? payload.slotIds.map((id) => String(id))
+    : undefined;
+  return applyUnpaidPayrollRateRecalc(db, ctx, {
+    teacherId: String(payload.teacherId),
+    confirm: Boolean(payload.confirm),
+    slotIds,
+  });
 }
 
 export async function restoreHomeworkAction(
@@ -3583,6 +3655,8 @@ export const platformActions = {
   getTeacherPayrollDetail: getTeacherPayrollDetailAction,
   createTeacherPayout: createTeacherPayoutAction,
   previewPayrollBackfill: previewPayrollBackfillAction,
+  previewUnpaidPayrollRateRecalc: previewUnpaidPayrollRateRecalcAction,
+  applyUnpaidPayrollRateRecalc: applyUnpaidPayrollRateRecalcAction,
   upsertTheory: upsertTheoryAction,
   reorderTheoryCatalogForGrade: reorderTheoryCatalogForGradeAction,
   deleteTheory: deleteTheoryAction,

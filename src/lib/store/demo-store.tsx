@@ -22,6 +22,7 @@ import {
   apiIntensiveUploadFile,
   apiTheoryUploadFile,
   cabinetHomeForRole,
+  HttpStatusError,
   type AuthFeatures,
   type BootstrapAuth,
 } from "@/lib/store/api-client";
@@ -98,6 +99,8 @@ export type DemoStoreValue = {
   ready: boolean;
   auth: BootstrapAuth | null;
   features: AuthFeatures | null;
+  /** Сессия протухла посреди работы в кабинете — показать выход без цикла редиректов. */
+  sessionExpired: boolean;
   demoLoginEnabled: boolean;
   reload: () => Promise<unknown>;
   logout: () => Promise<void>;
@@ -498,19 +501,40 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<DemoData>(EMPTY_DATA);
   const [auth, setAuth] = useState<BootstrapAuth | null>(null);
   const [features, setFeatures] = useState<AuthFeatures | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [ready, setReady] = useState(false);
   const [filterTeacherId, setFilterTeacherId] = useState("sch_t1");
   const [filterStudentId, setFilterStudentId] = useState("sch_s01");
   const enqueueBoot = useMemo(() => createSerialAsyncQueue(), []);
   const prevBootKeyRef = useRef(bootKey);
   const pathnameRef = useRef(pathname);
+  const sessionExpiredRef = useRef(false);
+
+  const markSessionExpired = useCallback((message?: string) => {
+    if (sessionExpiredRef.current) return;
+    sessionExpiredRef.current = true;
+    setSessionExpired(true);
+    toast.error(
+      message?.trim() ||
+        "Сессия недействительна или истекла. Выйдите и войдите снова."
+    );
+  }, []);
 
   const reloadImmediate = useCallback(async () => {
-    const boot = await apiBootstrap();
-    setData(boot.data);
-    setAuth(boot.auth);
-    return boot;
-  }, []);
+    try {
+      const boot = await apiBootstrap();
+      setData(boot.data);
+      setAuth(boot.auth);
+      sessionExpiredRef.current = false;
+      setSessionExpired(false);
+      return boot;
+    } catch (e) {
+      if (e instanceof HttpStatusError && e.status === 401) {
+        markSessionExpired(e.message);
+      }
+      throw e;
+    }
+  }, [markSessionExpired]);
 
   const reload = useMemo(
     () => createCoalescedAsync(reloadImmediate, 280),
@@ -519,10 +543,16 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     rememberDemoExplicitLogout();
-    await apiLogout();
-    setAuth(null);
-    setData(EMPTY_DATA);
-    router.replace("/login");
+    // Всегда очищаем локальное состояние — даже если сервер недоступен.
+    try {
+      await apiLogout();
+    } finally {
+      sessionExpiredRef.current = false;
+      setSessionExpired(false);
+      setAuth(null);
+      setData(EMPTY_DATA);
+      router.replace("/login");
+    }
   }, [router]);
 
   useEffect(() => {
@@ -662,12 +692,16 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           lessonStatus: result.lessonStatus,
         };
       } catch (e) {
+        if (e instanceof HttpStatusError && e.status === 401) {
+          markSessionExpired(e.message);
+          return { ok: false, error: e.message };
+        }
         const message = e instanceof Error ? e.message : "Ошибка сервера";
         toast.error(message);
         return { ok: false, error: message };
       }
     },
-    [reload]
+    [reload, markSessionExpired]
   );
 
   // Фоновая материализация после ready: не блокирует bootstrap,
@@ -735,6 +769,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       ready,
       auth,
       features,
+      sessionExpired,
       demoLoginEnabled: false,
       reload,
       logout,

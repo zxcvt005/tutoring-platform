@@ -216,7 +216,8 @@ export default function DirekciyaUsersPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     {u.role === "teacher" ||
                     u.role === "student" ||
-                    u.role === "press" ? (
+                    u.role === "press" ||
+                    u.role === "assistant" ? (
                       <EnterCabinetButton userId={u.id} />
                     ) : null}
                     <Button

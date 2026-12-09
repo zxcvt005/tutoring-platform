@@ -4,10 +4,12 @@ import { assertMutatingRequest } from "@/server/auth/csrf";
 import { getDb } from "@/server/db/runtime";
 import { jsonError, jsonOk, validationError } from "@/server/errors";
 import {
+  getClientMeta,
   parseBody,
   readJsonBody,
   requireAuth,
 } from "@/server/http/request";
+import { createPressStudentPasswordResetLink } from "@/server/services/password-reset-service";
 import { getPressAnalytics } from "@/server/services/press-analytics-service";
 import {
   archivePressReminder,
@@ -173,6 +175,16 @@ export async function POST(request: Request) {
         return jsonOk(await disablePressReminder(db, ctx, str(p.id)));
       case "archiveReminder":
         return jsonOk(await archivePressReminder(db, ctx, str(p.id)));
+      case "createStudentPasswordResetLink": {
+        const meta = getClientMeta(request);
+        return jsonOk(
+          await createPressStudentPasswordResetLink(db, ctx, {
+            studentId: str(p.studentId),
+            ip: meta.ip,
+            userAgent: meta.userAgent,
+          })
+        );
+      }
       default:
         throw validationError(`Неизвестное действие: ${raw.action}`);
     }

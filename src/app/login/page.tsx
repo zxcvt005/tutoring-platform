@@ -125,7 +125,15 @@ function LoginForm() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="password">Пароль</Label>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="password">Пароль</Label>
+              <Link
+                href="/forgot-password"
+                className="text-xs text-muted-foreground underline-offset-4 hover:underline"
+              >
+                Забыли пароль?
+              </Link>
+            </div>
             <Input
               id="password"
               type="password"

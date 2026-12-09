@@ -42,6 +42,7 @@ import {
   SlotPayRatesFields,
   type SlotRateForm,
 } from "@/components/teachers/slot-pay-rates-fields";
+import { appDateKey } from "@/lib/app-time";
 import { initialsFromName, teacherStatusLabel } from "@/lib/format";
 import {
   kopecksToRubInput,
@@ -51,6 +52,10 @@ import { SLOT_PAY_PRESENT_COUNTS } from "@/lib/teacher-slot";
 import { apiPlatform, ensureCsrfToken } from "@/lib/store/api-client";
 import { useDemoStore } from "@/lib/store/demo-store";
 import type { Teacher, TeacherStatus } from "@/lib/types";
+
+function defaultRatesEffectiveFrom() {
+  return appDateKey(new Date());
+}
 
 type FormState = {
   id?: string;
@@ -69,6 +74,8 @@ type FormState = {
   rate3: string;
   rate4: string;
   rate5: string;
+  /** Дата начала действия сохраняемых ставок (Москва). */
+  ratesEffectiveFrom: string;
   defaultDurationMin: string;
   workDays: string;
   workInterval: string;
@@ -90,6 +97,7 @@ function toForm(t?: Teacher): FormState {
       lessonPrice: "",
       teacherPay: "",
       ...emptySlotRateForm,
+      ratesEffectiveFrom: defaultRatesEffectiveFrom(),
       defaultDurationMin: "60",
       workDays: "1,2,3,4,5",
       workInterval: "10:00-20:00",
@@ -110,6 +118,7 @@ function toForm(t?: Teacher): FormState {
     lessonPrice: t.lessonPrice != null ? String(t.lessonPrice) : "",
     teacherPay: t.teacherPay != null ? String(t.teacherPay) : "",
     ...emptySlotRateForm,
+    ratesEffectiveFrom: defaultRatesEffectiveFrom(),
     defaultDurationMin: String(t.defaultDurationMin ?? 60),
     workDays: (t.workDays ?? []).join(","),
     workInterval: t.workIntervals?.[0]
@@ -238,7 +247,11 @@ export function TeachersWorkspace() {
       );
       await apiPlatform(
         "setTeacherPayRates",
-        { teacherId: saved.id, rates },
+        {
+          teacherId: saved.id,
+          rates,
+          effectiveFrom: form.ratesEffectiveFrom || undefined,
+        },
         typeof crypto !== "undefined" && "randomUUID" in crypto
           ? crypto.randomUUID()
           : `setTeacherPayRates:${saved.id}:${Date.now()}`
@@ -516,6 +529,10 @@ export function TeachersWorkspace() {
                 rate5: form.rate5,
               }}
               onChange={(rates) => setForm({ ...form, ...rates })}
+              effectiveFrom={form.ratesEffectiveFrom}
+              onEffectiveFromChange={(next) =>
+                setForm({ ...form, ratesEffectiveFrom: next })
+              }
             />
             <div className="space-y-1.5">
               <Label>Длительность по умолчанию (мин)</Label>

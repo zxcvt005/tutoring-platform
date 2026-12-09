@@ -9,6 +9,7 @@ import {
   loginWithPassword,
   mePayload,
 } from "@/server/services/auth-service";
+import { createOrgUser } from "@/server/services/admin-users-service";
 import {
   startImpersonation,
   stopImpersonation,
@@ -17,6 +18,7 @@ import {
   registerStudent,
   registerTeacher,
 } from "@/server/services/registration-service";
+import { cabinetHomeForRole } from "@/lib/auth/roles";
 import { createTestDb, DEMO_PASSWORD } from "../helpers/pg-test";
 
 describe("registration + impersonation", () => {
@@ -270,5 +272,33 @@ describe("registration + impersonation", () => {
       adminRawToken: adminLogin.session.rawToken,
     });
     expect(otherAdmin.user.id).toBe(adminCtx.userId);
+  });
+
+  it("director can open assistant cabinet via impersonation", async () => {
+    const t = await createTestDb();
+    close = t.close;
+
+    const adminLogin = await loginWithPassword(t.db, {
+      email: "director@demo.local",
+      password: DEMO_PASSWORD,
+    });
+    const adminCtx = await resolveAuthContext(t.db, adminLogin.session.rawToken);
+
+    const created = await createOrgUser(t.db, adminCtx, {
+      email: "assistant@demo.local",
+      password: "AssistPass12",
+      fullName: "Ассистент Тест",
+      role: "assistant",
+    });
+
+    const started = await startImpersonation(t.db, adminCtx, {
+      targetUserId: created.id,
+    });
+    const impCtx = await resolveAuthContext(t.db, started.session.rawToken);
+    expect(impCtx.role).toBe("assistant");
+    expect(impCtx.userId).toBe(created.id);
+    expect(impCtx.impersonation?.active).toBe(true);
+    expect(cabinetHomeForRole(impCtx.role)).toBe("/assistent");
+    expect(() => requireRoles(impCtx, ["director"])).toThrow(ApiError);
   });
 });

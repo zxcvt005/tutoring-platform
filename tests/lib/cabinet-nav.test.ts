@@ -200,6 +200,7 @@ describe("cabinet navigation", () => {
     expect(cabinetHomeForRole("assistant")).toBe("/assistent");
     expect(assistentNavItems).toEqual([
       { href: "/assistent/knowledge", label: "База знаний" },
+      { href: "/assistent/theory-preview", label: "Просмотр теории" },
     ]);
   });
 
@@ -210,6 +211,7 @@ describe("cabinet navigation", () => {
       { href: "/pressa/feedback", label: "Обратная связь" },
       { href: "/pressa/ratings", label: "Отметки учеников" },
       { href: "/pressa/students", label: "Ученики" },
+      { href: "/pressa/vosstanovlenie", label: "Восстановление" },
       { href: "/pressa/teachers", label: "Преподаватели" },
       { href: "/pressa/schedule", label: "Расписание" },
       { href: "/pressa/trials", label: "Пробные уроки" },

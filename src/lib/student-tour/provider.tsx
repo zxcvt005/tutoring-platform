@@ -306,6 +306,7 @@ export function StudentTourProvider({
         production: true,
         needsBootstrap: false,
       },
+      sessionExpired: false,
       demoLoginEnabled: false,
       reload: async () => undefined,
       logout: async () => {

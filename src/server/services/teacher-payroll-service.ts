@@ -1,13 +1,19 @@
-import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 
-import { addAppDateKey, fromAppDateTime, parseAppInstant } from "@/lib/app-time";
+import {
+  addAppDateKey,
+  appDateKey,
+  fromAppDateTime,
+  parseAppInstant,
+} from "@/lib/app-time";
 import {
   amountForPresentCount,
   attendanceCountsAsMarked,
   isPresentAttendance,
   payrollBlockedMessage,
   ratesAreComplete,
+  ratesFromSnapshot,
   snapshotRates,
   type PayrollBlockedReason,
   type SlotPayRates,
@@ -31,6 +37,7 @@ import {
   lessonStudents,
   lessons,
   teacherPayRates,
+  teacherPayRateVersions,
   teacherPayrollEntries,
   teacherPayrollSlots,
   teachers,
@@ -73,6 +80,39 @@ export async function loadTeacherPayRates(
   return rates;
 }
 
+/** Ставки, действовавшие на календарный день слота (Москва). */
+export async function loadTeacherPayRatesForDate(
+  db: AppDb,
+  teacherId: string,
+  onDate: string
+): Promise<SlotPayRates> {
+  const [version] = await db
+    .select()
+    .from(teacherPayRateVersions)
+    .where(
+      and(
+        eq(teacherPayRateVersions.teacherId, teacherId),
+        lte(teacherPayRateVersions.effectiveFrom, onDate)
+      )
+    )
+    .orderBy(desc(teacherPayRateVersions.effectiveFrom))
+    .limit(1);
+
+  if (version) {
+    return ratesFromSnapshot(version.rates);
+  }
+  // До появления версий — текущая карточка ставок.
+  return loadTeacherPayRates(db, teacherId);
+}
+
+function assertEffectiveFrom(dateKey: string): string {
+  const key = dateKey.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+    throw validationError("Дата начала ставки должна быть в формате ГГГГ-ММ-ДД");
+  }
+  return key;
+}
+
 export async function getTeacherPayRates(
   db: AppDb,
   ctx: AuthContext,
@@ -91,18 +131,40 @@ export async function getTeacherPayRates(
     .limit(1);
   if (!teacher) throw notFound("Преподаватель не найден");
   const rates = await loadTeacherPayRates(db, teacherId);
+  const versions = await db
+    .select({
+      id: teacherPayRateVersions.id,
+      effectiveFrom: teacherPayRateVersions.effectiveFrom,
+      rates: teacherPayRateVersions.rates,
+      createdAt: teacherPayRateVersions.createdAt,
+    })
+    .from(teacherPayRateVersions)
+    .where(eq(teacherPayRateVersions.teacherId, teacherId))
+    .orderBy(desc(teacherPayRateVersions.effectiveFrom))
+    .limit(24);
   return {
     teacherId,
     fullName: teacher.fullName,
     rates,
     complete: ratesAreComplete(rates),
+    history: versions.map((v) => ({
+      id: v.id,
+      effectiveFrom: v.effectiveFrom,
+      rates: v.rates,
+      createdAt: v.createdAt.toISOString(),
+    })),
   };
 }
 
 export async function setTeacherPayRates(
   db: AppDb,
   ctx: AuthContext,
-  input: { teacherId: string; rates: SlotPayRates }
+  input: {
+    teacherId: string;
+    rates: SlotPayRates;
+    /** Дата начала действия (Москва). По умолчанию — сегодня. */
+    effectiveFrom?: string;
+  }
 ) {
   requireRoles(ctx, ["director"]);
   const [teacher] = await db
@@ -116,6 +178,10 @@ export async function setTeacherPayRates(
     )
     .limit(1);
   if (!teacher) throw notFound("Преподаватель не найден");
+
+  const effectiveFrom = assertEffectiveFrom(
+    input.effectiveFrom?.trim() || appDateKey(new Date())
+  );
 
   const rows: {
     teacherId: string;
@@ -139,13 +205,51 @@ export async function setTeacherPayRates(
     });
   }
 
+  const ratesSnap = snapshotRates(input.rates);
+  const today = appDateKey(new Date());
+  const appliesAsCurrent = effectiveFrom <= today;
+
   await db.transaction(async (tx) => {
-    await tx
-      .delete(teacherPayRates)
-      .where(eq(teacherPayRates.teacherId, input.teacherId));
-    if (rows.length > 0) {
-      await tx.insert(teacherPayRates).values(rows);
+    if (appliesAsCurrent) {
+      await tx
+        .delete(teacherPayRates)
+        .where(eq(teacherPayRates.teacherId, input.teacherId));
+      if (rows.length > 0) {
+        await tx.insert(teacherPayRates).values(rows);
+      }
     }
+
+    const [existingVersion] = await tx
+      .select({ id: teacherPayRateVersions.id })
+      .from(teacherPayRateVersions)
+      .where(
+        and(
+          eq(teacherPayRateVersions.teacherId, input.teacherId),
+          eq(teacherPayRateVersions.effectiveFrom, effectiveFrom)
+        )
+      )
+      .limit(1);
+
+    if (existingVersion) {
+      await tx
+        .update(teacherPayRateVersions)
+        .set({
+          rates: ratesSnap,
+          createdByUserId: ctx.userId,
+          createdAt: new Date(),
+        })
+        .where(eq(teacherPayRateVersions.id, existingVersion.id));
+    } else {
+      await tx.insert(teacherPayRateVersions).values({
+        id: newId("tprv"),
+        teacherId: input.teacherId,
+        organizationId: ctx.organizationId,
+        effectiveFrom,
+        rates: ratesSnap,
+        createdByUserId: ctx.userId,
+      });
+    }
+
     await tx.insert(auditLog).values({
       id: newId("audit"),
       organizationId: ctx.organizationId,
@@ -153,7 +257,14 @@ export async function setTeacherPayRates(
       action: "teacher_pay_rates_set",
       entityType: "teacher",
       entityId: input.teacherId,
-      payload: { rates: snapshotRates(input.rates) },
+      payload: {
+        rates: ratesSnap,
+        effectiveFrom,
+        appliesAsCurrent,
+        note: appliesAsCurrent
+          ? "Текущая карточка ставок обновлена"
+          : "Будущая/историческая версия: текущая карточка не менялась",
+      },
     });
   });
 
@@ -487,12 +598,13 @@ async function reopenIncompletePayrollSlot(
   const slotLabel = formatSlotLabel(input.slotDate, input.slotStartTime);
   let rates: SlotPayRates = {};
   if (accrual.ratesSnapshot) {
-    for (const count of SLOT_PAY_PRESENT_COUNTS) {
-      const raw = accrual.ratesSnapshot[String(count)];
-      if (typeof raw === "number") rates[count] = raw;
-    }
+    rates = ratesFromSnapshot(accrual.ratesSnapshot);
   } else {
-    rates = await loadTeacherPayRates(db, input.teacherId);
+    rates = await loadTeacherPayRatesForDate(
+      db,
+      input.teacherId,
+      input.slotDate
+    );
   }
   await applyTargetAmount(db, ctx, {
     ...input,
@@ -550,15 +662,17 @@ async function finalizeSlotAmount(
     return { status: "cancelled", slotId: input.slotId, presentCount: 0 };
   }
 
+  // Уже начисленный слот: правки посещаемости идут по снимку ставок начисления.
+  // Первое начисление: ставка на дату слота (история effective_from).
   let rates: SlotPayRates;
   if (accrual?.ratesSnapshot) {
-    rates = {};
-    for (const count of SLOT_PAY_PRESENT_COUNTS) {
-      const raw = accrual.ratesSnapshot[String(count)];
-      if (typeof raw === "number") rates[count] = raw;
-    }
+    rates = ratesFromSnapshot(accrual.ratesSnapshot);
   } else {
-    rates = await loadTeacherPayRates(db, input.teacherId);
+    rates = await loadTeacherPayRatesForDate(
+      db,
+      input.teacherId,
+      input.slotDate
+    );
   }
 
   if (input.fullyCancelled) {
@@ -993,5 +1107,382 @@ export async function runPayrollBackfill(
     payload: { ...report, teacherId: input.teacherId ?? null },
   });
   return report;
+}
+
+export type UnpaidRateRecalcItem = {
+  slotId: string;
+  slotDate: string;
+  slotStartTime: string;
+  presentCount: number;
+  currentNetKopecks: number;
+  targetKopecks: number;
+  deltaKopecks: number;
+  reason: string;
+  status: "will_adjust" | "unchanged" | "skipped_partially_paid" | "blocked";
+  blockedReason?: PayrollBlockedReason;
+};
+
+export type UnpaidRateRecalcPreview = {
+  teacherId: string;
+  fullName: string;
+  totalPaidKopecks: number;
+  items: UnpaidRateRecalcItem[];
+  willAdjustCount: number;
+  totalDeltaKopecks: number;
+};
+
+type SlotNetRow = {
+  slotId: string;
+  slotDate: string;
+  slotStartTime: string;
+  presentCount: number;
+  currentNet: number;
+  accrualId: string;
+  ratesSnapshot: Record<string, number> | null;
+  slotStartsAt: Date | null;
+};
+
+async function loadSlotNetsForTeacher(
+  db: AppDb,
+  organizationId: string,
+  teacherId: string
+): Promise<{ slots: SlotNetRow[]; paidKopecks: number }> {
+  const entries = await db
+    .select()
+    .from(teacherPayrollEntries)
+    .where(
+      and(
+        eq(teacherPayrollEntries.organizationId, organizationId),
+        eq(teacherPayrollEntries.teacherId, teacherId)
+      )
+    )
+    .orderBy(
+      asc(teacherPayrollEntries.occurredAt),
+      asc(teacherPayrollEntries.createdAt),
+      asc(teacherPayrollEntries.id)
+    );
+
+  let paidKopecks = 0;
+  const bySlot = new Map<
+    string,
+    {
+      net: number;
+      accrualId: string | null;
+      ratesSnapshot: Record<string, number> | null;
+      slotDate: string;
+      slotStartTime: string;
+      presentCount: number;
+      slotStartsAt: Date | null;
+    }
+  >();
+
+  for (const row of entries) {
+    if (row.entryType === "payout") {
+      paidKopecks += row.amountKopecks;
+      continue;
+    }
+    if (!row.slotId) continue;
+    const cur = bySlot.get(row.slotId) ?? {
+      net: 0,
+      accrualId: null as string | null,
+      ratesSnapshot: null as Record<string, number> | null,
+      slotDate: row.slotDate ?? "",
+      slotStartTime: row.slotStartTime ?? "",
+      presentCount: row.presentCount ?? 0,
+      slotStartsAt: row.slotStartsAt,
+    };
+    cur.net += row.amountKopecks;
+    if (row.entryType === "accrual") {
+      cur.accrualId = row.id;
+      cur.ratesSnapshot = (row.ratesSnapshot as Record<string, number> | null) ?? null;
+      cur.slotDate = row.slotDate ?? cur.slotDate;
+      cur.slotStartTime = row.slotStartTime ?? cur.slotStartTime;
+      cur.presentCount = row.presentCount ?? cur.presentCount;
+      cur.slotStartsAt = row.slotStartsAt ?? cur.slotStartsAt;
+    }
+    if (row.presentCount != null) cur.presentCount = row.presentCount;
+    bySlot.set(row.slotId, cur);
+  }
+
+  const slots: SlotNetRow[] = [];
+  for (const [slotId, cur] of bySlot) {
+    if (!cur.accrualId || cur.net <= 0) continue;
+    slots.push({
+      slotId,
+      slotDate: cur.slotDate,
+      slotStartTime: cur.slotStartTime,
+      presentCount: cur.presentCount,
+      currentNet: cur.net,
+      accrualId: cur.accrualId,
+      ratesSnapshot: cur.ratesSnapshot,
+      slotStartsAt: cur.slotStartsAt,
+    });
+  }
+
+  slots.sort((a, b) => {
+    const ta = a.slotStartsAt?.getTime() ?? 0;
+    const tb = b.slotStartsAt?.getTime() ?? 0;
+    if (ta !== tb) return ta - tb;
+    return a.slotId.localeCompare(b.slotId);
+  });
+
+  return { slots, paidKopecks };
+}
+
+/** FIFO: слоты, полностью покрытые выплатами, считаются оплаченными. */
+function classifyUnpaidSlots(
+  slots: SlotNetRow[],
+  paidKopecks: number
+): Map<string, "fully_paid" | "partially_paid" | "unpaid"> {
+  let remaining = paidKopecks;
+  const map = new Map<string, "fully_paid" | "partially_paid" | "unpaid">();
+  for (const slot of slots) {
+    if (remaining <= 0) {
+      map.set(slot.slotId, "unpaid");
+      continue;
+    }
+    if (remaining >= slot.currentNet) {
+      remaining -= slot.currentNet;
+      map.set(slot.slotId, "fully_paid");
+    } else {
+      map.set(slot.slotId, "partially_paid");
+      remaining = 0;
+    }
+  }
+  return map;
+}
+
+/**
+ * Предпросмотр ручного пересчёта неоплаченных слотов по ставке на дату занятия.
+ * Выплаченные (FIFO) слоты не трогаются. Частично оплаченные — пропускаются.
+ */
+export async function previewUnpaidPayrollRateRecalc(
+  db: AppDb,
+  ctx: AuthContext,
+  teacherId: string
+): Promise<UnpaidRateRecalcPreview> {
+  requireRoles(ctx, ["director"]);
+  const [teacher] = await db
+    .select({ id: teachers.id, fullName: teachers.fullName })
+    .from(teachers)
+    .where(
+      and(
+        eq(teachers.id, teacherId),
+        eq(teachers.organizationId, ctx.organizationId)
+      )
+    )
+    .limit(1);
+  if (!teacher) throw notFound("Преподаватель не найден");
+
+  const { slots, paidKopecks } = await loadSlotNetsForTeacher(
+    db,
+    ctx.organizationId,
+    teacherId
+  );
+  const paidClass = classifyUnpaidSlots(slots, paidKopecks);
+  const items: UnpaidRateRecalcItem[] = [];
+
+  for (const slot of slots) {
+    const cls = paidClass.get(slot.slotId) ?? "unpaid";
+    if (cls === "fully_paid") continue;
+    if (cls === "partially_paid") {
+      items.push({
+        slotId: slot.slotId,
+        slotDate: slot.slotDate,
+        slotStartTime: slot.slotStartTime,
+        presentCount: slot.presentCount,
+        currentNetKopecks: slot.currentNet,
+        targetKopecks: slot.currentNet,
+        deltaKopecks: 0,
+        reason: "Частично оплачено — пропущено во избежание смешения с выплатой",
+        status: "skipped_partially_paid",
+      });
+      continue;
+    }
+
+    const rates = await loadTeacherPayRatesForDate(
+      db,
+      teacherId,
+      slot.slotDate
+    );
+    const calculated = amountForPresentCount(rates, slot.presentCount);
+    if (!calculated.ok) {
+      items.push({
+        slotId: slot.slotId,
+        slotDate: slot.slotDate,
+        slotStartTime: slot.slotStartTime,
+        presentCount: slot.presentCount,
+        currentNetKopecks: slot.currentNet,
+        targetKopecks: slot.currentNet,
+        deltaKopecks: 0,
+        reason: payrollBlockedMessage(calculated.reason, slot.presentCount),
+        status: "blocked",
+        blockedReason: calculated.reason,
+      });
+      continue;
+    }
+
+    const delta = calculated.amountKopecks - slot.currentNet;
+    const oldRate =
+      slot.ratesSnapshot?.[String(slot.presentCount)] ??
+      slot.currentNet;
+    const newRate = calculated.amountKopecks;
+    items.push({
+      slotId: slot.slotId,
+      slotDate: slot.slotDate,
+      slotStartTime: slot.slotStartTime,
+      presentCount: slot.presentCount,
+      currentNetKopecks: slot.currentNet,
+      targetKopecks: calculated.amountKopecks,
+      deltaKopecks: delta,
+      reason:
+        delta === 0
+          ? `Уже соответствует ставке на ${slot.slotDate} (${newRate} коп. за ${slot.presentCount})`
+          : `Ставка на ${slot.slotDate}: было ${oldRate} → стало ${newRate} коп. (присутствующих ${slot.presentCount})`,
+      status: delta === 0 ? "unchanged" : "will_adjust",
+    });
+  }
+
+  const willAdjust = items.filter((i) => i.status === "will_adjust");
+  return {
+    teacherId,
+    fullName: teacher.fullName,
+    totalPaidKopecks: paidKopecks,
+    items,
+    willAdjustCount: willAdjust.length,
+    totalDeltaKopecks: willAdjust.reduce((s, i) => s + i.deltaKopecks, 0),
+  };
+}
+
+/**
+ * Применяет ручной пересчёт неоплаченных слотов.
+ * Идемпотентность: ключ rate_recalc:{slotId}:{target} — повтор не дублирует.
+ * Обновляет rates_snapshot у accrual, чтобы дальнейшие правки посещаемости шли по новой ставке даты.
+ */
+export async function applyUnpaidPayrollRateRecalc(
+  db: AppDb,
+  ctx: AuthContext,
+  input: { teacherId: string; confirm: boolean; slotIds?: string[] }
+) {
+  requireRoles(ctx, ["director"]);
+  if (!input.confirm) {
+    throw badRequest("Для перерасчёта нужен явный confirm=true");
+  }
+
+  const preview = await previewUnpaidPayrollRateRecalc(
+    db,
+    ctx,
+    input.teacherId
+  );
+  const allow = input.slotIds?.length
+    ? new Set(input.slotIds)
+    : null;
+  const targets = preview.items.filter(
+    (i) =>
+      i.status === "will_adjust" &&
+      (!allow || allow.has(i.slotId))
+  );
+
+  const report = {
+    attempted: 0,
+    adjusted: 0,
+    unchanged: 0,
+    replayed: 0,
+    skipped: 0,
+  };
+
+  for (const item of targets) {
+    report.attempted += 1;
+    const idempotencyKey = `rate_recalc:${item.slotId}:${item.targetKopecks}`;
+    const [existing] = await db
+      .select({ id: teacherPayrollEntries.id })
+      .from(teacherPayrollEntries)
+      .where(
+        and(
+          eq(teacherPayrollEntries.organizationId, ctx.organizationId),
+          eq(teacherPayrollEntries.idempotencyKey, idempotencyKey)
+        )
+      )
+      .limit(1);
+    if (existing) {
+      report.replayed += 1;
+      continue;
+    }
+
+    const rates = await loadTeacherPayRatesForDate(
+      db,
+      input.teacherId,
+      item.slotDate
+    );
+    const ratesSnap = snapshotRates(rates);
+
+    try {
+      await db.transaction(async (tx) => {
+        await tx.insert(teacherPayrollEntries).values({
+          id: newId("paye"),
+          organizationId: ctx.organizationId,
+          teacherId: input.teacherId,
+          slotId: item.slotId,
+          entryType: "adjustment",
+          amountKopecks: item.deltaKopecks,
+          presentCount: item.presentCount,
+          appliedRateKopecks: item.targetKopecks,
+          ratesSnapshot: ratesSnap,
+          explanation: `Перерасчёт неоплаченного слота ${formatSlotLabel(
+            item.slotDate,
+            item.slotStartTime
+          )}: ${item.reason}`,
+          lessonIds: null,
+          slotDate: item.slotDate,
+          slotStartTime: item.slotStartTime,
+          actorUserId: ctx.userId,
+          idempotencyKey,
+          occurredAt: new Date(),
+        });
+
+        // Чтобы правки посещаемости дальше использовали ставку даты слота.
+        await tx
+          .update(teacherPayrollEntries)
+          .set({
+            ratesSnapshot: ratesSnap,
+            appliedRateKopecks: item.targetKopecks,
+          })
+          .where(
+            and(
+              eq(teacherPayrollEntries.slotId, item.slotId),
+              eq(teacherPayrollEntries.entryType, "accrual")
+            )
+          );
+
+        await tx.insert(auditLog).values({
+          id: newId("audit"),
+          organizationId: ctx.organizationId,
+          actorUserId: ctx.userId,
+          action: "teacher_payroll_rate_recalc",
+          entityType: "teacher_payroll_slot",
+          entityId: item.slotId,
+          payload: {
+            teacherId: input.teacherId,
+            fromKopecks: item.currentNetKopecks,
+            toKopecks: item.targetKopecks,
+            deltaKopecks: item.deltaKopecks,
+            presentCount: item.presentCount,
+            slotDate: item.slotDate,
+            reason: item.reason,
+          },
+        });
+      });
+      report.adjusted += 1;
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        report.replayed += 1;
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  report.skipped = preview.items.length - targets.length;
+  return { preview, report };
 }
 

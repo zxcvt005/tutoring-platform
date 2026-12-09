@@ -477,6 +477,10 @@ async function handlePlatformAction(
           return m.createTeacherPayoutAction(db, ctx, p);
         case "previewPayrollBackfill":
           return m.previewPayrollBackfillAction(db, ctx, p);
+        case "previewUnpaidPayrollRateRecalc":
+          return m.previewUnpaidPayrollRateRecalcAction(db, ctx, p);
+        case "applyUnpaidPayrollRateRecalc":
+          return m.applyUnpaidPayrollRateRecalcAction(db, ctx, p);
         case "getTestGradesStats":
           return m.getTestGradesStatsAction(db, ctx, p);
         case "upsertTheory":

@@ -92,10 +92,11 @@ export async function startImpersonation(
   if (
     mem.role !== "teacher" &&
     mem.role !== "student" &&
-    mem.role !== "press"
+    mem.role !== "press" &&
+    mem.role !== "assistant"
   ) {
     throw forbidden(
-      "Можно открывать только кабинеты преподавателей, учеников и прессы"
+      "Можно открывать только кабинеты преподавателей, учеников, прессы и ассистента"
     );
   }
 
@@ -157,7 +158,7 @@ export async function startImpersonation(
       userId: target.id,
       email: target.email,
       fullName: target.fullName,
-      role: mem.role as "teacher" | "student" | "press",
+      role: mem.role as "teacher" | "student" | "press" | "assistant",
     },
   };
 }

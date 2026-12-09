@@ -5,7 +5,10 @@ import {
   cabinetHomeForRole,
   type MembershipRole,
 } from "@/lib/auth/roles";
-import { SESSION_COOKIE } from "@/server/auth/constants";
+import {
+  IMPERSONATOR_COOKIE,
+  SESSION_COOKIE,
+} from "@/server/auth/constants";
 import { resolveAuthContext } from "@/server/authz/context";
 import { getDb } from "@/server/db/runtime";
 
@@ -19,6 +22,17 @@ const CABINET_ROLE = {
 
 export type CabinetKey = keyof typeof CABINET_ROLE;
 
+function clearAuthCookies(
+  jar: Awaited<ReturnType<typeof cookies>>
+) {
+  try {
+    jar.delete(SESSION_COOKIE);
+    jar.delete(IMPERSONATOR_COOKIE);
+  } catch {
+    /* cookie store может быть read-only в части окружений */
+  }
+}
+
 /** Сессия без нужной роли уходит в свой кабинет, без сессии — на вход. */
 export async function requireCabinetMembership(cabinet: CabinetKey) {
   const expected: MembershipRole = CABINET_ROLE[cabinet];
@@ -27,6 +41,10 @@ export async function requireCabinetMembership(cabinet: CabinetKey) {
   if (!token) redirect("/login");
 
   const ctx = await resolveAuthContext(getDb(), token).catch(() => null);
-  if (!ctx) redirect("/login");
+  if (!ctx) {
+    // Стираем протухшую cookie, иначе middleware считает пользователя «вошедшим».
+    clearAuthCookies(jar);
+    redirect("/login");
+  }
   if (ctx.role !== expected) redirect(cabinetHomeForRole(ctx.role));
 }

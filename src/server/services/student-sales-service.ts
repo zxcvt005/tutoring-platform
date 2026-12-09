@@ -70,6 +70,10 @@ export type PressStudentListItem = {
   phone: string | null;
   tariffName: string | null;
   createdAt: string;
+  /** Есть ли связанная учётная запись для входа. */
+  hasAccount: boolean;
+  /** Email входа (если есть аккаунт). */
+  accountEmail: string | null;
   /** Остатки занятий по направлениям (SUM журнала). Пусто — платежей/списаний ещё не было. */
   directionBalances: StudentDirectionBalance[];
   /** Последний платёж со статусом paid; null — оплат ещё не было. */
@@ -222,10 +226,23 @@ export async function listPressStudents(
   }
 
   const studentIds = studentRows.map((s) => s.id);
-  const [balancesByStudent, lastPaymentByStudent] = await Promise.all([
-    loadDirectionBalancesByStudent(db, ctx.organizationId, studentIds),
-    loadLastPaymentsByStudent(db, ctx.organizationId, studentIds),
-  ]);
+  const accountUserIds = studentRows
+    .map((s) => s.userId)
+    .filter((id): id is string => Boolean(id));
+  const [balancesByStudent, lastPaymentByStudent, accountRows] =
+    await Promise.all([
+      loadDirectionBalancesByStudent(db, ctx.organizationId, studentIds),
+      loadLastPaymentsByStudent(db, ctx.organizationId, studentIds),
+      accountUserIds.length > 0
+        ? db
+            .select({ id: users.id, email: users.email })
+            .from(users)
+            .where(inArray(users.id, accountUserIds))
+        : Promise.resolve([] as { id: string; email: string }[]),
+    ]);
+  const accountEmailByUserId = new Map(
+    accountRows.map((u) => [u.id, u.email] as const)
+  );
 
   const q = input.query?.trim().toLowerCase() ?? "";
   let items: PressStudentListItem[] = studentRows.map((s) => {
@@ -234,6 +251,9 @@ export async function listPressStudents(
       status: s.status as "active" | "paused" | "archived",
       teacherId,
     });
+    const accountEmail = s.userId
+      ? accountEmailByUserId.get(s.userId) ?? null
+      : null;
     return {
       id: s.id,
       fullName: s.fullName,
@@ -246,6 +266,8 @@ export async function listPressStudents(
       phone: s.phone,
       tariffName: tariffByStudent.get(s.id) ?? null,
       createdAt: s.createdAt.toISOString(),
+      hasAccount: Boolean(s.userId && accountEmail),
+      accountEmail,
       directionBalances: balancesByStudent.get(s.id) ?? [],
       lastPayment: lastPaymentByStudent.get(s.id) ?? null,
     };
@@ -257,6 +279,7 @@ export async function listPressStudents(
         s.fullName.toLowerCase().includes(q) ||
         (s.telegram?.toLowerCase().includes(q) ?? false) ||
         (s.phone?.toLowerCase().includes(q) ?? false) ||
+        (s.accountEmail?.toLowerCase().includes(q) ?? false) ||
         s.id.toLowerCase().includes(q)
       );
     });

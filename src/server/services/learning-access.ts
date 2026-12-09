@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import type { AuthContext } from "@/server/authz/context";
-import { lessonOrders } from "@/server/db/schema";
+import { lessonOrders, students } from "@/server/db/schema";
 import type { AppDb } from "@/server/db/types";
 import type { TariffFeatureKey } from "@/lib/types";
 import { allowsLearningMaterials } from "@/lib/tariff-warnings";
@@ -9,6 +9,7 @@ import {
   getDirectionBalance,
   getDirectionBalancesMap,
 } from "@/server/services/lesson-balance";
+import { badRequest, forbidden } from "@/server/errors";
 
 export type LearningAccessResult = {
   allowed: boolean;
@@ -143,8 +144,84 @@ export async function studentHasFeature(
   };
 }
 
+export async function loadStudentLearningStatus(
+  db: AppDb,
+  organizationId: string,
+  studentId: string
+): Promise<"active" | "paused" | "archived" | null> {
+  const [row] = await db
+    .select({ status: students.status })
+    .from(students)
+    .where(
+      and(
+        eq(students.id, studentId),
+        eq(students.organizationId, organizationId)
+      )
+    )
+    .limit(1);
+  if (!row) return null;
+  if (
+    row.status === "active" ||
+    row.status === "paused" ||
+    row.status === "archived"
+  ) {
+    return row.status;
+  }
+  return null;
+}
+
+/**
+ * Пауза обучения: кабинет и оплата доступны, учебные материалы и запись — нет.
+ * Не путать с users.status (блокировка аккаунта).
+ */
+export async function assertStudentNotPausedForLearning(
+  db: AppDb,
+  organizationId: string,
+  studentId: string
+) {
+  const status = await loadStudentLearningStatus(
+    db,
+    organizationId,
+    studentId
+  );
+  if (status === "paused") {
+    throw forbidden(
+      "Обучение на паузе: теория, задания и тренажёры временно недоступны. Профиль, история и оплата остаются открытыми."
+    );
+  }
+  if (status === "archived") {
+    throw forbidden("Учётная запись ученика в архиве");
+  }
+}
+
+/** Новые занятия / расписания нельзя назначать ученику на паузе. */
+export async function assertStudentsAllowNewLessons(
+  db: AppDb,
+  organizationId: string,
+  studentIds: string[]
+) {
+  const unique = [...new Set(studentIds.filter(Boolean))];
+  if (unique.length === 0) return;
+  for (const studentId of unique) {
+    const status = await loadStudentLearningStatus(
+      db,
+      organizationId,
+      studentId
+    );
+    if (status === "paused") {
+      throw badRequest(
+        "Нельзя записать ученика на новое занятие: обучение на паузе. Снимите паузу или выберите другого ученика."
+      );
+    }
+    if (status === "archived") {
+      throw badRequest("Нельзя записать ученика из архива на занятие");
+    }
+  }
+}
+
 /**
  * Доступ к платным материалам: оплаченный заказ с возможностью + остаток ≥ −2.
+ * Ученик на паузе — материалы закрыты (оплата и история не через эту функцию).
  */
 export async function resolveLearningAccess(
   db: AppDb,
@@ -170,6 +247,18 @@ export async function resolveLearningAccess(
     features,
     ...partial,
   });
+
+  const status = await loadStudentLearningStatus(
+    db,
+    organizationId,
+    studentId
+  );
+  if (status === "paused") {
+    return base("paused");
+  }
+  if (status === "archived") {
+    return base("access_revoked");
+  }
 
   if (orders.length === 0) {
     return base("no_assignment");
@@ -270,13 +359,15 @@ export async function assertStudentLearningAccess(
   );
   if (!access.allowed) {
     throw forbidden(
-      access.reason === "exhausted"
-        ? "Материалы закрыты: баланс занятий −3 и ниже. Пополните баланс занятий, чтобы снова открыть теорию, домашние задания и тренажёр формул."
-        : access.reason === "missing_feature"
-          ? "Обучение недоступно: возможность не входит в оплаченный пакет"
-          : access.reason === "no_assignment"
-            ? "Обучение недоступно: нет оплаченного пакета занятий"
-            : "Обучение недоступно по условиям пакета"
+      access.reason === "paused"
+        ? "Обучение на паузе: теория, задания и тренажёры временно недоступны. Профиль, история и оплата остаются открытыми."
+        : access.reason === "exhausted"
+          ? "Материалы закрыты: баланс занятий −3 и ниже. Пополните баланс занятий, чтобы снова открыть теорию, домашние задания и тренажёр формул."
+          : access.reason === "missing_feature"
+            ? "Обучение недоступно: возможность не входит в оплаченный пакет"
+            : access.reason === "no_assignment"
+              ? "Обучение недоступно: нет оплаченного пакета занятий"
+              : "Обучение недоступно по условиям пакета"
     );
   }
   return access;

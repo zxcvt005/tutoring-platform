@@ -62,11 +62,15 @@ export function isDemoPublicPath(pathname: string | null): boolean {
   return (
     pathname === "/" ||
     pathname === "/login" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
     pathname === "/setup" ||
     pathname === "/rekvizity" ||
     pathname === "/private-calls" ||
     pathname.startsWith("/legal") ||
     pathname.startsWith("/login") ||
+    pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/reset-password") ||
     pathname.startsWith("/setup") ||
     pathname.startsWith("/rekvizity/") ||
     pathname.startsWith("/register") ||

@@ -62,6 +62,7 @@ export const pressaNavItems: CabinetNavItem[] = [
   { href: "/pressa/feedback", label: "Обратная связь" },
   { href: "/pressa/ratings", label: "Отметки учеников" },
   { href: "/pressa/students", label: "Ученики" },
+  { href: "/pressa/vosstanovlenie", label: "Восстановление" },
   { href: "/pressa/teachers", label: "Преподаватели" },
   { href: "/pressa/schedule", label: "Расписание" },
   { href: "/pressa/trials", label: "Пробные уроки" },

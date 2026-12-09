@@ -395,6 +395,29 @@ function TeacherPayrollCard({
   );
 }
 
+type UnpaidRateRecalcPreview = {
+  teacherId: string;
+  fullName: string;
+  totalPaidKopecks: number;
+  willAdjustCount: number;
+  totalDeltaKopecks: number;
+  items: {
+    slotId: string;
+    slotDate: string;
+    slotStartTime: string;
+    presentCount: number;
+    currentNetKopecks: number;
+    targetKopecks: number;
+    deltaKopecks: number;
+    reason: string;
+    status:
+      | "will_adjust"
+      | "unchanged"
+      | "skipped_partially_paid"
+      | "blocked";
+  }[];
+};
+
 function TeacherPayrollDetail({
   teacherId,
   from,
@@ -409,6 +432,7 @@ function TeacherPayrollDetail({
   const [detail, setDetail] = useState<TeacherPayrollDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [payoutOpen, setPayoutOpen] = useState(false);
+  const [recalcOpen, setRecalcOpen] = useState(false);
 
   const reload = useCallback(async () => {
     setDetailError(null);
@@ -507,11 +531,21 @@ function TeacherPayrollDetail({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-medium">История операций</h4>
-        <Button type="button" size="sm" onClick={() => setPayoutOpen(true)}>
-          Добавить выплату
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setRecalcOpen(true)}
+          >
+            Пересчёт по ставкам
+          </Button>
+          <Button type="button" size="sm" onClick={() => setPayoutOpen(true)}>
+            Добавить выплату
+          </Button>
+        </div>
       </div>
       {detail.history.length === 0 ? (
         <p className="text-sm text-muted-foreground">Операций пока нет.</p>
@@ -573,6 +607,15 @@ function TeacherPayrollDetail({
         open={payoutOpen}
         onOpenChange={setPayoutOpen}
         onCreated={async () => {
+          await reload();
+          onChanged();
+        }}
+      />
+      <RateRecalcDialog
+        teacherId={teacherId}
+        open={recalcOpen}
+        onOpenChange={setRecalcOpen}
+        onApplied={async () => {
           await reload();
           onChanged();
         }}
@@ -709,6 +752,161 @@ function PayoutDialog({
           </Button>
           <Button type="submit" form={formId} disabled={busy}>
             {busy ? "Сохранение…" : "Сохранить"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RateRecalcDialog({
+  teacherId,
+  open,
+  onOpenChange,
+  onApplied,
+}: {
+  teacherId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onApplied: () => Promise<void>;
+}) {
+  const [preview, setPreview] = useState<UnpaidRateRecalcPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setPreview(null);
+      setError(null);
+      setLoading(false);
+      setBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void apiPlatform<UnpaidRateRecalcPreview>("previewUnpaidPayrollRateRecalc", {
+      teacherId,
+    })
+      .then((data) => {
+        if (!cancelled) setPreview(data);
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : "Не удалось загрузить предпросмотр");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, teacherId]);
+
+  async function apply() {
+    if (busy || !preview || preview.willAdjustCount === 0) return;
+    setBusy(true);
+    try {
+      const result = await apiPlatform<{
+        report: { adjusted: number; replayed: number };
+      }>("applyUnpaidPayrollRateRecalc", {
+        teacherId,
+        confirm: true,
+      });
+      toast.success(
+        `Пересчитано слотов: ${result.report.adjusted}` +
+          (result.report.replayed
+            ? ` (повтор без дублей: ${result.report.replayed})`
+            : "")
+      );
+      onOpenChange(false);
+      await onApplied();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Не удалось выполнить перерасчёт");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Пересчёт неоплаченных начислений</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Пересчитываются только полностью неоплаченные слоты по ставке на дату
+          занятия. Выплаченные суммы не меняются. Частично оплаченные слоты
+          пропускаются.
+        </p>
+        {loading ? (
+          <p className="text-sm text-muted-foreground">Считаем предпросмотр…</p>
+        ) : error ? (
+          <p className="text-sm text-destructive">{error}</p>
+        ) : preview ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <Metric
+                label="К изменению"
+                value={String(preview.willAdjustCount)}
+              />
+              <Metric
+                label="Суммарная дельта"
+                value={formatKopecksRu(preview.totalDeltaKopecks)}
+                danger={preview.totalDeltaKopecks < 0}
+              />
+            </div>
+            {preview.items.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Нет неоплаченных слотов для пересчёта.
+              </p>
+            ) : (
+              <ul className="max-h-64 space-y-2 overflow-y-auto">
+                {preview.items.map((item) => (
+                  <li
+                    key={item.slotId}
+                    className="rounded-lg border border-border/70 px-3 py-2 text-sm"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-medium">
+                        {item.slotDate} {item.slotStartTime}
+                      </span>
+                      <span
+                        className={cn(
+                          "tabular-nums",
+                          item.deltaKopecks < 0 && "text-destructive"
+                        )}
+                      >
+                        {item.status === "will_adjust"
+                          ? `${item.deltaKopecks > 0 ? "+" : ""}${formatKopecksRu(item.deltaKopecks)}`
+                          : item.status === "unchanged"
+                            ? "без изменений"
+                            : item.status === "skipped_partially_paid"
+                              ? "частично оплачено"
+                              : "блок"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{item.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Отмена
+          </Button>
+          <Button
+            type="button"
+            disabled={
+              busy || loading || !preview || preview.willAdjustCount === 0
+            }
+            onClick={() => void apply()}
+          >
+            {busy ? "Применение…" : "Применить пересчёт"}
           </Button>
         </DialogFooter>
       </DialogContent>
