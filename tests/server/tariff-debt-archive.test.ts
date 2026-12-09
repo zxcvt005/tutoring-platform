@@ -93,7 +93,7 @@ describe("lesson debt and student archive", () => {
     expect(afterArchive.remaining).toBe(-1);
   });
 
-  it("restored student keeps debt balance; learning still gated", async () => {
+  it("restored student keeps debt balance; learning open at -1 and gated at -3", async () => {
     const t = await createTestDb();
     close = t.close;
     const director = await asRole(t.db, "director@demo.local");
@@ -129,6 +129,34 @@ describe("lesson debt and student archive", () => {
       directionId
     );
     expect(access.remaining).toBe(-1);
+    expect(access.allowed).toBe(true);
+    await expect(
+      assertStudentLearningAccess(
+        t.db,
+        director,
+        "s11",
+        "homework",
+        directionId
+      )
+    ).resolves.toMatchObject({ allowed: true });
+
+    for (const hour of [12, 13]) {
+      const extra = await makePlannedLesson(t.db, anna, {
+        studentIds: ["s11"],
+        directionId,
+        slotHour: hour,
+      });
+      await setAttendance(t.db, anna, extra, "s11", "present");
+    }
+    const locked = await resolveLearningAccess(
+      t.db,
+      director.organizationId,
+      "s11",
+      "homework",
+      directionId
+    );
+    expect(locked.remaining).toBe(-3);
+    expect(locked.allowed).toBe(false);
     await expect(
       assertStudentLearningAccess(
         t.db,

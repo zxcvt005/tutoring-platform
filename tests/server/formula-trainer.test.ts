@@ -154,17 +154,18 @@ describe("formula trainer service", () => {
     }
   });
 
-  it("is open for every student without product grant or balance", async () => {
+  it("requires learning access; blocks students without a paid package and non-students", async () => {
     const t = await createTestDb();
     close = t.close;
     const s1 = await asStudent(t.db, "s1@demo.local");
     const s2 = await asStudent(t.db, "s2@demo.local");
 
     const q1 = await getOrCreateQuickQuestion(t.db, s1);
-    const q2 = await getOrCreateQuickQuestion(t.db, s2);
     expect(q1.question).not.toBeNull();
-    expect(q2.question).not.toBeNull();
-    expect(q1.question!.questionId).not.toBe(q2.question!.questionId);
+
+    await expect(getOrCreateQuickQuestion(t.db, s2)).rejects.toMatchObject({
+      status: 403,
+    });
 
     const { session } = await loginWithPassword(t.db, {
       email: "director@demo.local",
