@@ -122,7 +122,7 @@ export function studentTheoryCatalogEmptyHint(input: {
   const titles = input.subjects.map((s) =>
     s === "physics" ? "Физика" : "Математика"
   );
-  return `В школьной базе пока нет опубликованной теории для ${titles.join(" и ")} · ${grade} класс.`;
+  return `Пока нет опубликованной теории для ${titles.join(" и ")} · ${grade} класс.`;
 }
 
 export type TheoryCatalogOrderEntry = {

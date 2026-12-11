@@ -25,7 +25,7 @@ async function resolvePublicOrganizationId(db: AppDb): Promise<string> {
     .limit(1);
   if (!org) {
     throw validationError(
-      "Школа ещё не настроена. Дождитесь первичной настройки администратора."
+      "Платформа ещё не настроена. Дождитесь первичной настройки администратора."
     );
   }
   return org.id;

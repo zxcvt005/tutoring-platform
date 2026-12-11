@@ -159,9 +159,9 @@ function ProfileSettingsForm({ student }: { student: Student }) {
             Редактировать профиль
           </button>
         </div>
-        <div className="min-w-0 rounded-2xl border border-black/10 bg-auditoria-surface p-4">
-          <p className="text-xs text-muted-foreground">Ваш преподаватель</p>
-          {teacher ? (
+        {teacher ? (
+          <div className="min-w-0 rounded-2xl border border-black/10 bg-auditoria-surface p-4">
+            <p className="text-xs text-muted-foreground">Ваш преподаватель</p>
             <div className="mt-2 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-display text-lg font-semibold break-words">
@@ -175,12 +175,8 @@ function ProfileSettingsForm({ student }: { student: Student }) {
               </div>
               <TeacherContacts teacher={teacher} email={teacherMail} />
             </div>
-          ) : (
-            <p className="mt-2 text-sm text-muted-foreground">
-              Преподаватель не назначен.
-            </p>
-          )}
-        </div>
+          </div>
+        ) : null}
       </section>
 
       <ProfileLessonsCard

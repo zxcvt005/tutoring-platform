@@ -93,7 +93,7 @@ export function StudentTourHomeworkDemoPanel() {
       </p>
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
         Вопросы, ответы и разбор решений в демо не показываются. Так мы не
-        раскрываем учебные материалы школы. Сам кабинет и список заданий можно
+        раскрываем учебные материалы. Сам кабинет и список заданий можно
         изучить полностью.
       </p>
       <div className="mt-6 flex flex-wrap gap-3">

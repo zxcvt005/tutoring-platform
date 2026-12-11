@@ -156,7 +156,12 @@ export function AuditoriaHomePanel() {
         </section>
       ) : null}
 
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+      <div
+        className={cn(
+          "grid min-w-0 gap-4",
+          teacher ? "lg:grid-cols-2" : "lg:grid-cols-1"
+        )}
+      >
         <AuditoriaTeacherCard teacher={teacher ?? null} compact />
         <MyTariffBlock studentId={studentId} compact featured />
       </div>

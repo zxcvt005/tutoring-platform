@@ -62,7 +62,7 @@ export default function RegisterStudentPage() {
   return (
     <RegisterShell
       title="Регистрация ученика"
-      description="Создайте учётную запись для кабинета «Аудитория». Преподавателя назначит школа после регистрации."
+      description="Создайте учётную запись для кабинета «Аудитория». Преподавателя назначат после регистрации."
     >
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-1.5">

@@ -6,7 +6,7 @@ import { StudentTourProvider } from "@/lib/student-tour/provider";
 export const metadata: Metadata = {
   title: "Демо-кабинет ученика",
   description:
-    "Публичная демонстрация кабинета ученика онлайн-школы Неодин. Без регистрации.",
+    "Публичная демонстрация кабинета ученика Неодин. Без регистрации.",
   robots: { index: true, follow: true },
 };
 

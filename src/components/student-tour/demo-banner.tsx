@@ -13,7 +13,7 @@ export function StudentTourBanner() {
       <div className="mx-auto flex w-full max-w-[92rem] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-8">
         <p className="text-sm">
           <span className="font-semibold">Демонстрационный режим.</span>{" "}
-          Данные учебные, изменения не сохраняются в школе.
+          Данные учебные, изменения не сохраняются в вашем кабинете.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button

@@ -217,7 +217,7 @@ export function StudentTourProblemTrainerDialog({
         <DialogHeader>
           <DialogTitle>Тренажёр задач · демо</DialogTitle>
           <DialogDescription>
-            Без сохранения в школьную систему. Персональная аналитика слабых тем
+            Без сохранения в общий журнал. Персональная аналитика слабых тем
             отключена.
           </DialogDescription>
         </DialogHeader>

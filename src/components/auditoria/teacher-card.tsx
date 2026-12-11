@@ -14,23 +14,7 @@ export function AuditoriaTeacherCard({
   const home = compact;
 
   if (!teacher) {
-    return (
-      <section
-        className={
-          home
-            ? "auditoria-home-card"
-            : "rounded-2xl border border-border/70 bg-auditoria-surface p-5"
-        }
-      >
-        <p className="text-sm text-muted-foreground">Преподаватель</p>
-        <p className="mt-2 font-display text-2xl font-semibold tracking-tight">
-          Пока не назначен
-        </p>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Школа назначит преподавателя — после этого здесь появится его профиль.
-        </p>
-      </section>
-    );
+    return null;
   }
 
   const initials = teacher.avatarInitials || initialsFromName(teacher.fullName);
