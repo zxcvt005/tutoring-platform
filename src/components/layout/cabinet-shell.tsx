@@ -149,12 +149,18 @@ export function CabinetShell({
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetContent
             side="left"
-            className={cn("w-72 p-0", cabinetMobileSheetClassName(role))}
+            className={cn(
+              "w-72 p-0",
+              role !== "auditoria" && "min-h-0",
+              cabinetMobileSheetClassName(role)
+            )}
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Меню {title}</SheetTitle>
             </SheetHeader>
-            <AppSidebar role={role} onNavigate={() => setOpen(false)} />
+            <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              <AppSidebar role={role} onNavigate={() => setOpen(false)} />
+            </div>
           </SheetContent>
         </Sheet>
 

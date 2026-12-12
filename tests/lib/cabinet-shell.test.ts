@@ -46,11 +46,18 @@ describe("cabinet sidebar chrome", () => {
     expect(showSidebarCabinetChrome("pressa")).toBe(true);
   });
 
-  it("rounds only the Auditoria mobile sheet", () => {
+  it("rounds Auditoria mobile sheet and scrolls other cabinet sheets", () => {
     expect(cabinetMobileSheetClassName("auditoria")).toContain("rounded-3xl");
-    expect(cabinetMobileSheetClassName("kafedra")).toBeUndefined();
-    expect(cabinetMobileSheetClassName("direkciya")).toBeUndefined();
-    expect(cabinetMobileSheetClassName("pressa")).toBeUndefined();
+    expect(cabinetMobileSheetClassName("auditoria")).toContain(
+      "overflow-y-auto"
+    );
+    for (const role of ["direkciya", "kafedra", "pressa"] as const) {
+      const cls = cabinetMobileSheetClassName(role);
+      expect(cls).toContain("max-h-dvh");
+      expect(cls).toContain("overflow-hidden");
+      expect(cls).toContain("overscroll-contain");
+      expect(cls).toContain("safe-area-inset-bottom");
+    }
   });
 
   it("paints the Auditoria page background behind the sidebar slot", () => {

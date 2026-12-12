@@ -14,13 +14,15 @@ function fakeAudio() {
 
 function makeGate() {
   let video: HTMLVideoElement | null = null;
+  let pipVideo: HTMLVideoElement | null = null;
   let audio: HTMLAudioElement | null = null;
+  let pipAudio: HTMLAudioElement | null = null;
   const attach = vi.fn();
   const clear = vi.fn();
   const events: Array<{ event: string; fields: Record<string, unknown> }> = [];
   const gate = createRemoteAttachGate<FakeRoom>({
-    getVideos: () => [video],
-    getAudios: () => [audio],
+    getVideos: () => [video, pipVideo],
+    getAudios: () => [audio, pipAudio],
     attach: (room, videos, audios, reason) => {
       attach({ room, videos, audios, reason });
     },
@@ -39,8 +41,14 @@ function makeGate() {
     setVideo: (el: HTMLVideoElement | null) => {
       video = el;
     },
+    setPipVideo: (el: HTMLVideoElement | null) => {
+      pipVideo = el;
+    },
     setAudio: (el: HTMLAudioElement | null) => {
       audio = el;
+    },
+    setPipAudio: (el: HTMLAudioElement | null) => {
+      pipAudio = el;
     },
   };
 }
@@ -73,7 +81,6 @@ describe("remote-attach-gate", () => {
   it("3. tracks exist before activate → activate request → DOM → attach", () => {
     const ctx = makeGate();
     const room = { id: "A" };
-    // activate_after_setCall while still on hold UI
     expect(ctx.gate.request(room, "slot-a", "activate_after_setCall")).toBe(
       "pending"
     );
@@ -94,7 +101,6 @@ describe("remote-attach-gate", () => {
     expect(ctx.gate.hasPending()).toBe(false);
     expect(ctx.gate.attachedSlotId()).toBeNull();
 
-    // Hold unmounts remote tile
     ctx.setVideo(null);
     ctx.setAudio(null);
 
@@ -157,5 +163,25 @@ describe("remote-attach-gate", () => {
     expect(ctx.gate.notifyElements("remote_video_mount")).toBe("attached");
     expect(ctx.attach).toHaveBeenCalledTimes(2);
     expect(ctx.attach.mock.calls[1][0].videos[0]).toBe(v2);
+  });
+
+  it("PiP media els join the target set and force re-attach", () => {
+    const ctx = makeGate();
+    const room = { id: "A" };
+    const pageVideo = fakeVideo();
+    const pageAudio = fakeAudio();
+    ctx.setVideo(pageVideo);
+    ctx.setAudio(pageAudio);
+    expect(ctx.gate.request(room, "slot-a", "page")).toBe("attached");
+    expect(ctx.attach).toHaveBeenCalledTimes(1);
+
+    const pipVideo = fakeVideo();
+    const pipAudio = fakeAudio();
+    ctx.setPipVideo(pipVideo);
+    ctx.setPipAudio(pipAudio);
+    expect(ctx.gate.notifyElements("pip_media_els")).toBe("attached");
+    expect(ctx.attach).toHaveBeenCalledTimes(2);
+    expect(ctx.attach.mock.calls[1][0].videos).toEqual([pageVideo, pipVideo]);
+    expect(ctx.attach.mock.calls[1][0].audios).toEqual([pageAudio, pipAudio]);
   });
 });

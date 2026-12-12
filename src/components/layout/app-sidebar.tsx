@@ -187,7 +187,7 @@ function NavLinks({
   return (
     <nav
       className={cn(
-        "flex flex-col",
+        "flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain",
         auditoria ? "gap-2" : "gap-1",
         collapsed && "items-center"
       )}
@@ -307,7 +307,7 @@ export function AppSidebar({
   return (
     <div
       className={cn(
-        "flex h-full flex-col",
+        "flex h-full min-h-0 flex-col",
         collapsed ? "items-center gap-3 p-2" : "p-4",
         !collapsed && (showChrome ? "gap-5" : "gap-3")
       )}
@@ -318,7 +318,7 @@ export function AppSidebar({
           <HintTooltip text={title}>
             <div
               className={cn(
-                "flex size-9 items-center justify-center rounded-xl text-[0.7rem] font-semibold",
+                "flex size-9 shrink-0 items-center justify-center rounded-xl text-[0.7rem] font-semibold",
                 accentClass[role]
               )}
               aria-label={title}
@@ -327,7 +327,7 @@ export function AppSidebar({
             </div>
           </HintTooltip>
         ) : (
-          <div className="space-y-3">
+          <div className="shrink-0 space-y-3">
             <div className={cn("panel-soft px-3 py-3", accentClass[role])}>
               <p className="text-[0.65rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                 Кабинет
@@ -344,7 +344,7 @@ export function AppSidebar({
           </div>
         )
       ) : (
-        <BrandMark className="px-1 pt-1 pb-2 text-[1.65rem] leading-none" />
+        <BrandMark className="shrink-0 px-1 pt-1 pb-2 text-[1.65rem] leading-none" />
       )}
 
       <NavLinks
@@ -357,7 +357,7 @@ export function AppSidebar({
 
       <div
         className={cn(
-          "mt-auto space-y-2 pt-2",
+          "mt-auto shrink-0 space-y-2 pt-2",
           collapsed && "flex w-full justify-center"
         )}
         onClick={(e) => e.stopPropagation()}

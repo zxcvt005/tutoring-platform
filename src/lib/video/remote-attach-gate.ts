@@ -61,9 +61,24 @@ export function createRemoteAttachGate<TRoom>(opts: {
     generation: number;
     slotId: string;
     room: TRoom;
-    video: HTMLVideoElement | null;
-    audio: HTMLAudioElement | null;
+    /**
+     * Ссылки на DOM-элементы: смена набора (PiP mount / remount)
+     * должна форсировать повторный attach, а не skipped_duplicate.
+     */
+    videos: Array<HTMLVideoElement | null>;
+    audios: Array<HTMLAudioElement | null>;
   } | null = null;
+
+  const sameTargets = (
+    a: Array<HTMLVideoElement | HTMLAudioElement | null>,
+    b: Array<HTMLVideoElement | HTMLAudioElement | null>
+  ) => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  };
 
   const invalidate = (reason: string) => {
     generation += 1;
@@ -87,15 +102,13 @@ export function createRemoteAttachGate<TRoom>(opts: {
       });
       return "pending";
     }
-    const video = primaryEl(videos);
-    const audio = primaryEl(audios);
     if (
       lastAttached &&
       lastAttached.generation === generation &&
       lastAttached.slotId === pending.slotId &&
       lastAttached.room === pending.room &&
-      lastAttached.video === video &&
-      lastAttached.audio === audio
+      sameTargets(lastAttached.videos, videos) &&
+      sameTargets(lastAttached.audios, audios)
     ) {
       opts.onEvent?.("remote_attach_skip_duplicate", {
         reason,
@@ -109,13 +122,16 @@ export function createRemoteAttachGate<TRoom>(opts: {
       generation,
       slotId: pending.slotId,
       room: pending.room,
-      video,
-      audio,
+      videos: [...videos],
+      audios: [...audios],
     };
     opts.onEvent?.("remote_attach_ok", {
       reason,
       slotId: pending.slotId,
       generation,
+      videoCount: videos.filter(Boolean).length,
+      audioCount: audios.filter(Boolean).length,
+      primaryVideo: Boolean(primaryEl(videos)),
     });
     return "attached";
   };

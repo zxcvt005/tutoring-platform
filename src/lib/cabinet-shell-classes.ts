@@ -40,7 +40,13 @@ export function cabinetAsidePanelClassName(role: SidebarRole) {
 }
 
 export function cabinetMobileSheetClassName(role: SidebarRole) {
-  return role === "auditoria"
-    ? "inset-y-3 left-3 h-auto max-h-[calc(100dvh-1.5rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-3xl border border-black/10 bg-auditoria-surface shadow-none"
-    : undefined;
+  if (role === "auditoria") {
+    return "inset-y-3 left-3 h-auto max-h-[calc(100dvh-1.5rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-3xl border border-black/10 bg-auditoria-surface shadow-none";
+  }
+  // Длинное меню (Дирекция и др.): высота в пределах экрана + safe-area,
+  // прокрутка пунктов — внутри сайдбара (NavLinks), не у страницы.
+  return cn(
+    "max-h-dvh overflow-hidden overscroll-contain",
+    "pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]"
+  );
 }

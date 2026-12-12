@@ -31,6 +31,7 @@ import { DeviceSelect } from "@/components/video-calls/device-select";
 import { InviteStudentsDialog } from "@/components/video-calls/invite-students-dialog";
 import { GroupCallStage } from "@/components/video-calls/group-call-stage";
 import { MicLevelIndicator } from "@/components/video-calls/mic-level-indicator";
+import { GroupCallPip } from "@/components/video-calls/group-call-pip";
 import {
   TeacherCallPip,
   type PipMediaEls,
@@ -146,7 +147,12 @@ export function TeacherCallSession({
   const router = useRouter();
   const transportRef = useRef(transport);
   transportRef.current = transport;
-  const pip = useDocumentPip();
+  const getPipFallbackVideo = useCallback(
+    () => remoteVideoRef.current ?? localVideoRef.current,
+    []
+  );
+  const pip = useDocumentPip({ getFallbackVideo: getPipFallbackVideo });
+  const autoPipTriedRef = useRef(false);
   const [call, setCall] = useState<VideoCallTeacherView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -1041,25 +1047,45 @@ export function TeacherCallSession({
     remoteGate.notifyElements("pip_media_els");
   }
 
-  async function openPip() {
-    setError(null);
+  function clearPipMediaRefs() {
+    pipLocalRef.current = null;
+    pipRemoteRef.current = null;
+    pipAudioRef.current = null;
+    if (callRef.current) attachStage(callRef.current);
+    remoteGate.notifyElements("pip_media_cleared");
+  }
+
+  async function openPip(source: "user" | "auto" | "media-session" = "user") {
+    if (source === "user") setError(null);
     try {
-      await pip.openPip({ width: 420, height: 740 });
+      const opened = await pip.openPip({ width: 420, height: 740 }, source);
+      if (!opened && source === "user") {
+        setError(
+          "Не удалось открыть мини-окно. Нажмите кнопку ещё раз в Chrome или Edge."
+        );
+      }
     } catch (err) {
       const name =
         err && typeof err === "object" && "name" in err
           ? String((err as { name: string }).name)
           : "";
-      setError(
-        name === "NotAllowedError"
-          ? "Не удалось открыть мини-окно. Нажмите кнопку ещё раз в Chrome или Edge."
-          : deviceErrorMessage(err)
-      );
+      if (source !== "user" && name === "NotAllowedError") {
+        pip.setNeedsGesture(true);
+        return;
+      }
+      if (source === "user") {
+        setError(
+          name === "NotAllowedError"
+            ? "Не удалось открыть мини-окно. Нажмите кнопку ещё раз в Chrome или Edge."
+            : deviceErrorMessage(err)
+        );
+      }
     }
   }
 
   function returnFromPip() {
     pip.close();
+    clearPipMediaRefs();
     try {
       window.focus();
     } catch {
@@ -1141,15 +1167,53 @@ export function TeacherCallSession({
     : [];
 
   useEffect(() => {
-    if (!pip.open || !call) return;
+    if (pip.open) return;
+    clearPipMediaRefs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pip.open]);
+
+  useEffect(() => {
+    if (call?.status !== "active") {
+      autoPipTriedRef.current = false;
+      return;
+    }
+    if (autoPipTriedRef.current || pip.open || !pip.supported) return;
+    autoPipTriedRef.current = true;
+    void openPip("auto");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call?.status, pip.supported, pip.open]);
+
+  useEffect(() => {
+    if (!pip.open || pip.mode !== "document" || !call) return;
+    if (call.mode === "group") {
+      const room = roomsRef.current.get("group") ?? null;
+      pip.render(
+        <GroupCallPip
+          room={room}
+          perspective="teacher"
+          localLabel="Вы"
+          localEmpty={localEmpty}
+          wantMic={wantMic}
+          wantCamera={wantCamera}
+          onReturn={returnFromPip}
+          onLocalVideo={(el) => {
+            pipLocalRef.current = el;
+            pipRemoteRef.current = null;
+            pipAudioRef.current = null;
+            if (callRef.current) attachStage(callRef.current);
+          }}
+        />
+      );
+      return;
+    }
     pip.render(
       <TeacherCallPip
         rooms={pipRooms}
-        inHold={Boolean(inHold) || call.mode === "group"}
+        inHold={Boolean(inHold)}
         localLabel="Вы"
         remoteLabel={activeStudent?.studentName ?? "Ученик"}
         localEmpty={localEmpty}
-        remoteEmpty={call.mode === "group" ? "Общая комната" : remoteEmpty}
+        remoteEmpty={remoteEmpty}
         wantMic={wantMic}
         wantCamera={wantCamera}
         switching={switching}
@@ -1163,6 +1227,7 @@ export function TeacherCallSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     pip.open,
+    pip.mode,
     call,
     inHold,
     localEmpty,
@@ -1456,15 +1521,36 @@ export function TeacherCallSession({
               onChange={(id) => void changeDevice("videoinput", id)}
             />
           </div>
-          {pip.supported ? (
+          {pip.supported && !pip.open ? (
             <Button
               type="button"
-              variant={pip.open ? "secondary" : "outline"}
+              variant={pip.needsGesture ? "default" : "outline"}
               size="icon-lg"
               className={callControlClass}
-              aria-label="Мини-окно"
+              aria-label={
+                pip.needsGesture
+                  ? "Включить мини-окно звонка"
+                  : "Мини-окно"
+              }
+              title={
+                pip.needsGesture
+                  ? "Браузер ждёт нажатия, чтобы открыть мини-окно"
+                  : "Картинка в картинке"
+              }
               disabled={call.status !== "active"}
-              onClick={() => void openPip()}
+              onClick={() => void openPip("user")}
+            >
+              <PictureInPicture2 />
+            </Button>
+          ) : null}
+          {pip.open ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon-lg"
+              className={callControlClass}
+              aria-label="Закрыть мини-окно"
+              onClick={() => returnFromPip()}
             >
               <PictureInPicture2 />
             </Button>
