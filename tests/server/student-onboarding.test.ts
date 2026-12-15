@@ -6,7 +6,9 @@ import {
   accountInvitations,
   studentAvailabilitySlots,
   students,
+  users,
 } from "@/server/db/schema";
+import { listOrgUsers } from "@/server/services/admin-users-service";
 import { loginWithPassword } from "@/server/services/auth-service";
 import { buildBootstrap } from "@/server/services/bootstrap-service";
 import { acceptInvitation } from "@/server/services/invitation-service";
@@ -113,6 +115,8 @@ describe("student invite onboarding + directory visibility", () => {
     const studentCtx = await resolveAuthContext(t.db, accepted.session.rawToken);
     const onboarding = await getStudentOnboardingState(t.db, studentCtx);
     expect(onboarding.profile.fullName).toBe("");
+    // users.full_name не должен получать технический placeholder.
+    expect(accepted.user.fullName).toBe("Иван Петров");
 
     await saveStudentOnboardingProfile(t.db, studentCtx, {
       fullName: "Иван Сидоров",
@@ -133,6 +137,50 @@ describe("student invite onboarding + directory visibility", () => {
     const boot = await buildBootstrap(t.db, director);
     const card = boot.students.find((s) => s.id === invite.studentId);
     expect(card?.fullName).toBe("Иван Сидоров");
+
+    const [userRow] = await t.db
+      .select({ fullName: users.fullName })
+      .from(users)
+      .where(eq(users.id, accepted.user.id))
+      .limit(1);
+    expect(userRow?.fullName).toBe("Иван Сидоров");
+  });
+
+  it("hides incomplete enrollment accounts from Доступ user list", async () => {
+    const t = await createTestDb();
+    close = t.close;
+    const director = await asDirector(t.db);
+
+    const invite = await createStudentEnrollmentInvitation(t.db, director);
+    const rawToken = invite.inviteUrl.split("/invite/")[1]!;
+    const accepted = await acceptInvitation(t.db, {
+      rawToken,
+      email: "pending.access@example.com",
+      password: DEMO_PASSWORD,
+      passwordConfirm: DEMO_PASSWORD,
+    });
+
+    const beforeProfile = await listOrgUsers(t.db, director);
+    expect(
+      beforeProfile.some((u) => u.email === "pending.access@example.com")
+    ).toBe(false);
+
+    const studentCtx = await resolveAuthContext(t.db, accepted.session.rawToken);
+    await saveStudentOnboardingProfile(t.db, studentCtx, {
+      fullName: "Готовый Ученик",
+      telegram: "@ready",
+      parentName: "Родитель",
+      parentContacts: "@parent",
+      grade: "10",
+      learningGoal: "ОГЭ",
+    });
+
+    const afterProfile = await listOrgUsers(t.db, director);
+    const row = afterProfile.find(
+      (u) => u.email === "pending.access@example.com"
+    );
+    expect(row?.fullName).toBe("Готовый Ученик");
+    expect(row?.incompleteEnrollment).toBe(false);
   });
 
   it("hides and restores enrollment invitations without revoking the link", async () => {

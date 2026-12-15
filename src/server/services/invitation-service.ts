@@ -1,6 +1,10 @@
 import { and, eq, gt, gte, isNull, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 
+import {
+  isEnrollmentPlaceholderName,
+  provisionalEnrollmentUserName,
+} from "@/lib/students/enrollment";
 import { getAppBaseUrl } from "@/server/auth/env";
 import { hashPassword } from "@/server/auth/password";
 import { rateLimited } from "@/server/auth/rate-limit";
@@ -426,6 +430,7 @@ export async function getPublicInvitation(
       organizationId: accountInvitations.organizationId,
       teacherId: accountInvitations.teacherId,
       studentId: accountInvitations.studentId,
+      inviteLabel: accountInvitations.inviteLabel,
       orgName: organizations.name,
     })
     .from(accountInvitations)
@@ -452,7 +457,14 @@ export async function getPublicInvitation(
       .from(students)
       .where(eq(students.id, row.studentId))
       .limit(1);
-    inviteeName = s?.fullName ?? "";
+    const label = row.inviteLabel?.trim() || "";
+    if (label) {
+      inviteeName = label;
+    } else if (s && !isEnrollmentPlaceholderName(s.fullName)) {
+      inviteeName = s.fullName;
+    } else {
+      inviteeName = "";
+    }
   }
 
   const kind = row.kind === "teacher" ? "teacher" : "student";
@@ -554,7 +566,13 @@ export async function acceptInvitation(db: AppDb, input: AcceptInvitationInput) 
         if (student.userId) {
           throw conflict("У профиля ученика уже есть аккаунт");
         }
-        fullName = student.fullName;
+        // Не копируем технический placeholder «Новый ученик» в users.full_name.
+        fullName = isEnrollmentPlaceholderName(student.fullName)
+          ? provisionalEnrollmentUserName({
+              inviteLabel: invite.inviteLabel,
+              email,
+            })
+          : student.fullName;
         nextOnboardingStatus =
           student.onboardingStatus === "invited"
             ? "profile_pending"

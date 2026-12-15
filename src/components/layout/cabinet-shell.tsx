@@ -24,6 +24,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { ActiveCallProvider } from "@/components/video-calls/active-call-context";
+import { WinterDecor } from "@/components/winter/winter-decor";
 import {
   cabinetAsideClassName,
   cabinetAsidePanelClassName,
@@ -76,12 +78,17 @@ export function CabinetShell({
 
   const frame = (
     <TooltipProvider delay={300} closeDelay={80}>
-    <div className="flex min-h-full flex-1 flex-col overflow-x-hidden bg-background">
+    <div
+      data-cabinet-shell=""
+      data-winter="on"
+      className="relative flex min-h-full flex-1 flex-col overflow-x-hidden bg-background"
+    >
+      <WinterDecor />
       <ImpersonationBanner />
       <SessionExpiredBanner />
       <div
         className={cn(
-          "relative flex min-h-0 min-w-0 flex-1 overflow-x-hidden",
+          "relative z-10 flex min-h-0 min-w-0 flex-1 overflow-x-hidden",
           role === "auditoria" && "overflow-x-hidden"
         )}
       >
@@ -208,11 +215,20 @@ export function CabinetShell({
     </TooltipProvider>
   );
 
+  const withActiveCall =
+    role === "kafedra" || role === "auditoria" ? (
+      <ActiveCallProvider enabled>{frame}</ActiveCallProvider>
+    ) : (
+      frame
+    );
+
   if (role !== "auditoria") {
-    return frame;
+    return withActiveCall;
   }
 
-  return <AuditoriaBackgroundProvider>{frame}</AuditoriaBackgroundProvider>;
+  return (
+    <AuditoriaBackgroundProvider>{withActiveCall}</AuditoriaBackgroundProvider>
+  );
 }
 
 function CabinetContentColumn({

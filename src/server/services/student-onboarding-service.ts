@@ -7,6 +7,7 @@ import {
   accountInvitations,
   studentAvailabilitySlots,
   students,
+  users,
 } from "@/server/db/schema";
 import type { AppDb } from "@/server/db/types";
 import {
@@ -25,14 +26,17 @@ import {
   MIN_AVAILABILITY_SLOTS,
   normalizeAvailabilitySlots,
 } from "@/lib/students/availability";
+import {
+  ENROLLMENT_PLACEHOLDER_NAME,
+  isEnrollmentPlaceholderName,
+} from "@/lib/students/enrollment";
 import type {
   StudentAvailabilitySlot,
   StudentGrade,
   StudentOnboardingStatus,
 } from "@/lib/types";
 
-/** Внутренний placeholder: не показывается в основном списке учеников. */
-export const ENROLLMENT_PLACEHOLDER_NAME = "Новый ученик";
+export { ENROLLMENT_PLACEHOLDER_NAME } from "@/lib/students/enrollment";
 
 export type EnrollmentInviteStatus =
   | "awaiting_registration"
@@ -289,8 +293,7 @@ export async function listStudentEnrollmentInvitations(
       const status = enrollmentStatusFromStudent(s.onboardingStatus);
       const invite = inviteByStudent.get(s.id);
       const inviteLabel = invite?.inviteLabel?.trim() || null;
-      const isPlaceholder =
-        s.fullName === ENROLLMENT_PLACEHOLDER_NAME || !s.fullName.trim();
+      const isPlaceholder = isEnrollmentPlaceholderName(s.fullName);
       const displayName = isPlaceholder
         ? inviteLabel ?? "Без имени"
         : s.fullName;
@@ -401,7 +404,7 @@ export async function getStudentOnboardingState(db: AppDb, ctx: AuthContext) {
     studentId: row.id,
     onboardingStatus: row.onboardingStatus as StudentOnboardingStatus,
     profile: {
-      fullName: row.fullName === ENROLLMENT_PLACEHOLDER_NAME ? "" : row.fullName,
+      fullName: isEnrollmentPlaceholderName(row.fullName) ? "" : row.fullName,
       telegram: row.telegram ?? "",
       parentName: row.parentName ?? "",
       parentContacts: row.parentContacts ?? "",
@@ -449,6 +452,7 @@ export async function saveStudentOnboardingProfile(
   // Анкета = появление в общем списке. Удобное время опционально.
   const nextStatus: StudentOnboardingStatus = "complete";
 
+  const now = new Date();
   await db
     .update(students)
     .set({
@@ -460,9 +464,17 @@ export async function saveStudentOnboardingProfile(
       learningGoal,
       notes,
       onboardingStatus: nextStatus,
-      updatedAt: new Date(),
+      updatedAt: now,
     })
     .where(eq(students.id, row.id));
+
+  // Аккаунт входа создаётся раньше анкеты — синхронизируем ФИО в users.
+  if (row.userId) {
+    await db
+      .update(users)
+      .set({ fullName, updatedAt: now })
+      .where(eq(users.id, row.userId));
+  }
 
   return { ok: true as const, onboardingStatus: nextStatus };
 }

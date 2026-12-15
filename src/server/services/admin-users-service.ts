@@ -1,6 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 
+import { isStudentListedInDirectory } from "@/lib/students/availability";
+import {
+  isEnrollmentPlaceholderName,
+} from "@/lib/students/enrollment";
 import { hashPassword } from "@/server/auth/password";
 import { revokeAllUserSessions } from "@/server/auth/session";
 import type { AuthContext } from "@/server/authz/context";
@@ -48,21 +52,58 @@ export async function listOrgUsers(db: AppDb, ctx: AuthContext) {
       role: memberships.role,
       membershipId: memberships.id,
       createdAt: users.createdAt,
+      studentId: students.id,
+      studentFullName: students.fullName,
+      studentOnboardingStatus: students.onboardingStatus,
     })
     .from(memberships)
     .innerJoin(users, eq(memberships.userId, users.id))
+    .leftJoin(
+      students,
+      and(
+        eq(students.userId, users.id),
+        eq(students.organizationId, ctx.organizationId)
+      )
+    )
     .where(eq(memberships.organizationId, ctx.organizationId));
 
-  return rows.map((r) => ({
-    id: r.userId,
-    email: r.email,
-    fullName: r.fullName,
-    phone: r.phone,
-    status: r.status,
-    role: r.role,
-    membershipId: r.membershipId,
-    createdAt: r.createdAt.toISOString(),
-  }));
+  const mapped = rows.map((r) => {
+    const onboardingStatus = r.studentOnboardingStatus ?? null;
+    const incompleteEnrollment =
+      r.role === "student" &&
+      Boolean(r.studentId) &&
+      !isStudentListedInDirectory(onboardingStatus);
+
+    // Для отображения: если анкета уже заполнена, а users.full_name ещё
+    // placeholder — показываем ФИО из карточки ученика.
+    let displayName = r.fullName;
+    if (
+      r.role === "student" &&
+      r.studentFullName &&
+      !isEnrollmentPlaceholderName(r.studentFullName) &&
+      isEnrollmentPlaceholderName(r.fullName)
+    ) {
+      displayName = r.studentFullName;
+    }
+
+    return {
+      id: r.userId,
+      email: r.email,
+      fullName: displayName,
+      phone: r.phone,
+      status: r.status,
+      role: r.role,
+      membershipId: r.membershipId,
+      createdAt: r.createdAt.toISOString(),
+      studentId: r.studentId ?? null,
+      onboardingStatus,
+      incompleteEnrollment,
+    };
+  });
+
+  // Технические аккаунты до анкеты не показываем как полноценных пользователей.
+  // Старые записи не удаляем — только скрываем из основного списка Доступа.
+  return mapped.filter((u) => !u.incompleteEnrollment);
 }
 
 export async function createOrgUser(

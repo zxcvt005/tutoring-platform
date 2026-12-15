@@ -2,7 +2,7 @@
 
 import { use } from "react";
 
-import { TeacherCallSession } from "@/components/video-calls/teacher-call-session";
+import { ActiveCallPageBridge } from "@/components/video-calls/active-call-context";
 
 export default function Page({
   params,
@@ -10,5 +10,5 @@ export default function Page({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  return <TeacherCallSession callId={id} />;
+  return <ActiveCallPageBridge callId={id} kind="teacher" />;
 }

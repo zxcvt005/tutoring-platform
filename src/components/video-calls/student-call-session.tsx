@@ -59,6 +59,7 @@ export function StudentCallSession({
   overlayLayout = "cabinet",
   leaveTitle = "Выйти из звонка?",
   leaveDescription = "Вы отключитесь, но комната останется. Можно вернуться из кабинета, пока преподаватель не закроет её.",
+  presentation = "full",
   onLeave,
   pulse = false,
   onPulse,
@@ -70,6 +71,8 @@ export function StudentCallSession({
   overlayLayout?: "cabinet" | "full";
   leaveTitle?: string;
   leaveDescription?: string;
+  /** full — поверх кабинета; background — скрытый DOM, звонок и PiP продолжают работать. */
+  presentation?: "full" | "background";
   onLeave?: () => Promise<unknown>;
   pulse?: boolean;
   onPulse?: () => Promise<unknown>;
@@ -521,6 +524,14 @@ export function StudentCallSession({
   }, [call?.status, call?.myStatus, pip.supported, pip.open]);
 
   useEffect(() => {
+    if (presentation !== "background") return;
+    if (!call || call.status !== "active" || call.myStatus !== "invited") return;
+    if (pip.open || !pip.supported) return;
+    void openPip("auto");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presentation, call?.status, call?.myStatus, pip.open, pip.supported]);
+
+  useEffect(() => {
     if (!pip.open || pip.mode !== "document" || !call) return;
     if (call.mode === "group") {
       pip.render(
@@ -577,6 +588,7 @@ export function StudentCallSession({
       title={call?.teacherName ?? "Звонок"}
       layout={overlayLayout}
       showBack={overlayLayout === "cabinet"}
+      presentation={presentation}
     >
       {!call ? (
         <p className="px-4 py-6 text-sm text-muted-foreground">

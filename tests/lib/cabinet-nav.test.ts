@@ -10,6 +10,21 @@ import {
 } from "@/lib/cabinet-nav";
 
 describe("cabinet navigation", () => {
+  it("keeps Ученики as a dedicated Direkciya section near the top", () => {
+    expect(direkciyaNavItems).toContainEqual({
+      href: "/direkciya/students",
+      label: "Ученики",
+    });
+    const studentsIdx = direkciyaNavItems.findIndex(
+      (i) => i.href === "/direkciya/students"
+    );
+    const overviewIdx = direkciyaNavItems.findIndex(
+      (i) => i.href === "/direkciya"
+    );
+    expect(studentsIdx).toBeGreaterThan(overviewIdx);
+    expect(studentsIdx).toBeLessThanOrEqual(2);
+  });
+
   it("renames payments tab to Доходы and keeps route", () => {
     const payments = direkciyaNavItems.find(
       (i) => i.href === "/direkciya/payments"

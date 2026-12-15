@@ -133,6 +133,7 @@ export function TeacherCallSession({
   overlayLayout = "cabinet",
   header = null,
   emptyRoomsLabel = "Нет приглашённых учеников",
+  presentation = "full",
   onEnded,
 }: {
   callId: string;
@@ -142,6 +143,8 @@ export function TeacherCallSession({
   overlayLayout?: "cabinet" | "full";
   header?: ReactNode;
   emptyRoomsLabel?: string;
+  /** full — поверх кабинета; background — скрытый DOM, звонок и PiP продолжают работать. */
+  presentation?: "full" | "background";
   onEnded?: () => void;
 }) {
   const router = useRouter();
@@ -1183,6 +1186,15 @@ export function TeacherCallSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [call?.status, pip.supported, pip.open]);
 
+  // Уход со страницы звонка: попробовать PiP, если ещё не открыт (без нового LiveKit).
+  useEffect(() => {
+    if (presentation !== "background") return;
+    if (!call || call.status !== "active") return;
+    if (pip.open || !pip.supported) return;
+    void openPip("auto");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presentation, call?.status, pip.open, pip.supported]);
+
   useEffect(() => {
     if (!pip.open || pip.mode !== "document" || !call) return;
     if (call.mode === "group") {
@@ -1247,6 +1259,7 @@ export function TeacherCallSession({
         title="Звонок"
         layout={overlayLayout}
         showBack={overlayLayout === "cabinet"}
+        presentation={presentation}
       >
         {header}
         <p className="px-4 py-6 text-sm text-muted-foreground">
@@ -1283,6 +1296,7 @@ export function TeacherCallSession({
       title="Звонок"
       layout={overlayLayout}
       showBack={overlayLayout === "cabinet"}
+      presentation={presentation}
     >
       {header}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
