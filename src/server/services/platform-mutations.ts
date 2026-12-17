@@ -2957,6 +2957,225 @@ export async function registerAiSalesTelegramWebhookAction(
   return registerAiSalesTelegramWebhook(db, ctx);
 }
 
+export async function getAiSalesAvitoStatusAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { getAiSalesAvitoStatus } = await import(
+    "@/server/services/ai-sales-avito-service"
+  );
+  return getAiSalesAvitoStatus(db, ctx);
+}
+
+export async function testAiSalesAvitoConnectionAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { testAiSalesAvitoConnection } = await import(
+    "@/server/services/ai-sales-avito-service"
+  );
+  return testAiSalesAvitoConnection(db, ctx);
+}
+
+export async function syncAiSalesAvitoDialogsAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { syncAiSalesAvitoDialogs } = await import(
+    "@/server/services/ai-sales-avito-service"
+  );
+  return syncAiSalesAvitoDialogs(db, ctx);
+}
+
+export async function registerAiSalesAvitoWebhookAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { registerAiSalesAvitoWebhook } = await import(
+    "@/server/services/ai-sales-avito-service"
+  );
+  return registerAiSalesAvitoWebhook(db, ctx);
+}
+
+export async function listAiSalesAvitoDialogsAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { listAiSalesAvitoDialogs } = await import(
+    "@/server/services/ai-sales-avito-service"
+  );
+  return listAiSalesAvitoDialogs(db, ctx);
+}
+
+export async function getAiSalesAvitoDialogAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { getAiSalesAvitoDialog } = await import(
+    "@/server/services/ai-sales-avito-service"
+  );
+  return getAiSalesAvitoDialog(db, ctx, String(payload.conversationId ?? ""));
+}
+
+export async function updateAiSalesAvitoDialogControlAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { updateAiSalesAvitoDialogControl } = await import(
+    "@/server/services/ai-sales-avito-service"
+  );
+  const owner =
+    payload.owner === "human" || payload.owner === "ai_assisted"
+      ? payload.owner
+      : undefined;
+  return updateAiSalesAvitoDialogControl(db, ctx, {
+    conversationId: String(payload.conversationId ?? ""),
+    agentPaused:
+      typeof payload.agentPaused === "boolean"
+        ? payload.agentPaused
+        : undefined,
+    owner,
+  });
+}
+
+export async function sendAiSalesAvitoMessageAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { sendAiSalesAvitoMessage } = await import(
+    "@/server/services/ai-sales-avito-service"
+  );
+  return sendAiSalesAvitoMessage(db, ctx, {
+    conversationId: String(payload.conversationId ?? ""),
+    text: String(payload.text ?? ""),
+  });
+}
+
+export async function listAiSalesDialogCategoriesAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { listAiSalesDialogCategories } = await import(
+    "@/server/services/ai-sales-dialog-library-service"
+  );
+  return listAiSalesDialogCategories(db, ctx);
+}
+
+export async function upsertAiSalesDialogCategoryAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { upsertAiSalesDialogCategory } = await import(
+    "@/server/services/ai-sales-dialog-library-service"
+  );
+  return upsertAiSalesDialogCategory(db, ctx, {
+    id: typeof payload.id === "string" ? payload.id : undefined,
+    name: String(payload.name ?? ""),
+    sortOrder:
+      typeof payload.sortOrder === "number" ? payload.sortOrder : undefined,
+  });
+}
+
+export async function deleteAiSalesDialogCategoryAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { deleteAiSalesDialogCategory } = await import(
+    "@/server/services/ai-sales-dialog-library-service"
+  );
+  return deleteAiSalesDialogCategory(db, ctx, {
+    id: String(payload.id ?? ""),
+  });
+}
+
+export async function listAiSalesDialogExamplesAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { listAiSalesDialogExamples } = await import(
+    "@/server/services/ai-sales-dialog-library-service"
+  );
+  return listAiSalesDialogExamples(db, ctx, {
+    query: typeof payload.query === "string" ? payload.query : undefined,
+    categoryId:
+      typeof payload.categoryId === "string" ? payload.categoryId : null,
+    status: typeof payload.status === "string" ? payload.status : null,
+    featuredOnly: payload.featuredOnly === true,
+    funnelStageKey:
+      typeof payload.funnelStageKey === "string"
+        ? payload.funnelStageKey
+        : null,
+  });
+}
+
+export async function getAiSalesDialogExampleAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { getAiSalesDialogExample } = await import(
+    "@/server/services/ai-sales-dialog-library-service"
+  );
+  return getAiSalesDialogExample(db, ctx, { id: String(payload.id ?? "") });
+}
+
+export async function saveAiSalesDialogExampleAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { saveAiSalesDialogExample } = await import(
+    "@/server/services/ai-sales-dialog-library-service"
+  );
+  const turnsRaw = Array.isArray(payload.turns) ? payload.turns : [];
+  return saveAiSalesDialogExample(db, ctx, {
+    id: typeof payload.id === "string" ? payload.id : undefined,
+    title: String(payload.title ?? ""),
+    categoryId:
+      typeof payload.categoryId === "string" ? payload.categoryId : null,
+    situation: typeof payload.situation === "string" ? payload.situation : "",
+    goal: typeof payload.goal === "string" ? payload.goal : "",
+    aiNotes: typeof payload.aiNotes === "string" ? payload.aiNotes : "",
+    funnelStageKey:
+      typeof payload.funnelStageKey === "string"
+        ? payload.funnelStageKey
+        : null,
+    funnelStageTitle:
+      typeof payload.funnelStageTitle === "string"
+        ? payload.funnelStageTitle
+        : null,
+    status: typeof payload.status === "string" ? payload.status : "draft",
+    isFeatured: payload.isFeatured === true,
+    turns: turnsRaw.map((t) => {
+      const row = (t ?? {}) as Record<string, unknown>;
+      return {
+        id: typeof row.id === "string" ? row.id : undefined,
+        author: String(row.author ?? "parent") as "parent" | "manager",
+        body: String(row.body ?? ""),
+        isFeatured: row.isFeatured === true,
+        note: typeof row.note === "string" ? row.note : "",
+      };
+    }),
+  });
+}
+
+export async function deleteAiSalesDialogExampleAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { deleteAiSalesDialogExample } = await import(
+    "@/server/services/ai-sales-dialog-library-service"
+  );
+  return deleteAiSalesDialogExample(db, ctx, { id: String(payload.id ?? "") });
+}
+
 export async function createQuickAccessLinkAction(
   db: AppDb,
   ctx: AuthContext,
@@ -3700,6 +3919,21 @@ export const platformActions = {
   setAiSalesTelegramNotifications: setAiSalesTelegramNotificationsAction,
   sendAiSalesTelegramTest: sendAiSalesTelegramTestAction,
   registerAiSalesTelegramWebhook: registerAiSalesTelegramWebhookAction,
+  getAiSalesAvitoStatus: getAiSalesAvitoStatusAction,
+  testAiSalesAvitoConnection: testAiSalesAvitoConnectionAction,
+  syncAiSalesAvitoDialogs: syncAiSalesAvitoDialogsAction,
+  registerAiSalesAvitoWebhook: registerAiSalesAvitoWebhookAction,
+  listAiSalesAvitoDialogs: listAiSalesAvitoDialogsAction,
+  getAiSalesAvitoDialog: getAiSalesAvitoDialogAction,
+  updateAiSalesAvitoDialogControl: updateAiSalesAvitoDialogControlAction,
+  sendAiSalesAvitoMessage: sendAiSalesAvitoMessageAction,
+  listAiSalesDialogCategories: listAiSalesDialogCategoriesAction,
+  upsertAiSalesDialogCategory: upsertAiSalesDialogCategoryAction,
+  deleteAiSalesDialogCategory: deleteAiSalesDialogCategoryAction,
+  listAiSalesDialogExamples: listAiSalesDialogExamplesAction,
+  getAiSalesDialogExample: getAiSalesDialogExampleAction,
+  saveAiSalesDialogExample: saveAiSalesDialogExampleAction,
+  deleteAiSalesDialogExample: deleteAiSalesDialogExampleAction,
   createQuickAccessLink: createQuickAccessLinkAction,
   reissueQuickAccessLink: reissueQuickAccessLinkAction,
   disableQuickAccessLink: disableQuickAccessLinkAction,

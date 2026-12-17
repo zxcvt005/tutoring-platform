@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { AiSalesDialogLibraryWorkspace } from "@/components/ai-sales/dialog-library-workspace";
 import { PersistenceNotice } from "@/components/ai-sales/persistence-notice";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
@@ -21,6 +22,12 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import {
   knowledgeCategories,
   knowledgeTypeHint,
   knowledgeTypeLabel,
@@ -32,16 +39,15 @@ import type {
 } from "@/lib/ai-sales/types";
 import { cn } from "@/lib/utils";
 
-const TYPES: KnowledgeMaterialType[] = [
+/** Факты школы — без примеров диалогов (они в отдельной библиотеке). */
+const FACT_TYPES: KnowledgeMaterialType[] = [
   "fact",
   "policy",
   "forbidden",
-  "dialog_example",
-  "objection_example",
   "review",
 ];
 
-export function AiSalesKnowledgeWorkspace() {
+function AiSalesFactsWorkspace() {
   const [materials, setMaterials] = useState<KnowledgeMaterial[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<KnowledgeMaterialType | "all">(
@@ -91,19 +97,12 @@ export function AiSalesKnowledgeWorkspace() {
   }
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="База знаний агента"
-        description="Отдельно от учебной базы знаний школы. Типы материалов влияют на то, как ИИ будет их использовать."
-        actions={
-          <Button onClick={addMaterial}>
-            <Plus className="size-4" />
-            Материал
-          </Button>
-        }
-      />
-
-      <PersistenceNotice />
+    <div className="space-y-4">
+      <PersistenceNotice>
+        Факты школы пока хранятся только в браузере. Библиотека диалогов уже
+        сохраняется на сервере (после применения миграции 0064). Перенос фактов
+        на backend — отдельный безопасный шаг, без удаления текущих данных.
+      </PersistenceNotice>
 
       <div className="flex flex-wrap items-center gap-2">
         <Select
@@ -123,13 +122,17 @@ export function AiSalesKnowledgeWorkspace() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Все типы</SelectItem>
-            {TYPES.map((t) => (
+            {FACT_TYPES.map((t) => (
               <SelectItem key={t} value={t}>
                 {knowledgeTypeLabel[t]}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        <Button onClick={addMaterial}>
+          <Plus className="size-4" />
+          Материал
+        </Button>
         <p className="text-sm text-muted-foreground">
           {filtered.length} из {materials.length}
         </p>
@@ -140,8 +143,8 @@ export function AiSalesKnowledgeWorkspace() {
           {filtered.length === 0 ? (
             <div className="px-3 py-6">
               <EmptyState
-                title="Материалов нет"
-                description="Добавьте факты, правила, запреты и примеры. Примеры диалогов не считаются фактами о школе."
+                title="Фактов нет"
+                description="Добавьте цены, правила, запреты и проверенные сведения о школе. Примеры общения — во вкладке «Библиотека диалогов»."
               />
             </div>
           ) : (
@@ -183,7 +186,7 @@ export function AiSalesKnowledgeWorkspace() {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h2 className="font-display text-lg font-semibold tracking-tight">
-                    Редактор материала
+                    Редактор факта
                   </h2>
                   <p className="mt-1 max-w-xl text-sm text-muted-foreground">
                     {knowledgeTypeHint[selected.type]}
@@ -227,7 +230,7 @@ export function AiSalesKnowledgeWorkspace() {
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {TYPES.map((t) => (
+                      {FACT_TYPES.map((t) => (
                         <SelectItem key={t} value={t}>
                           {knowledgeTypeLabel[t]}
                         </SelectItem>
@@ -283,6 +286,34 @@ export function AiSalesKnowledgeWorkspace() {
           )}
         </section>
       </div>
+    </div>
+  );
+}
+
+export function AiSalesKnowledgeWorkspace() {
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="База знаний агента"
+        description="Факты школы — достоверные сведения. Библиотека диалогов — образцы стиля и логики общения. Живые переписки Avito сюда не входят."
+      />
+
+      <Tabs defaultValue="facts" className="gap-4">
+        <TabsList variant="line" className="h-auto w-full justify-start gap-1">
+          <TabsTrigger value="facts" className="px-3 py-1.5">
+            Факты школы
+          </TabsTrigger>
+          <TabsTrigger value="dialogs" className="px-3 py-1.5">
+            Библиотека диалогов
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="facts" className="outline-none">
+          <AiSalesFactsWorkspace />
+        </TabsContent>
+        <TabsContent value="dialogs" className="outline-none">
+          <AiSalesDialogLibraryWorkspace />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

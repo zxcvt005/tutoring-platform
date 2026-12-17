@@ -3550,6 +3550,226 @@ export const aiSalesTelegramProcessedUpdates = pgTable(
   }
 );
 
+/** Настройки Avito Messenger на организацию (webhook sync meta). */
+export const aiSalesAvitoSettings = pgTable("ai_sales_avito_settings", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  webhookRegisteredUrl: text("webhook_registered_url"),
+  webhookRegisteredAt: timestamp("webhook_registered_at", {
+    withTimezone: true,
+  }),
+  lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  ...timestamps,
+});
+
+/** Диалоги Avito Messenger. */
+export const aiSalesAvitoConversations = pgTable(
+  "ai_sales_avito_conversations",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    avitoChatId: text("avito_chat_id").notNull(),
+    chatType: text("chat_type").notNull().default("u2i"),
+    itemId: text("item_id"),
+    itemTitle: text("item_title"),
+    itemUrl: text("item_url"),
+    itemPrice: text("item_price"),
+    counterpartUserId: text("counterpart_user_id"),
+    counterpartName: text("counterpart_name"),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
+    lastMessagePreview: text("last_message_preview"),
+    lastDirection: text("last_direction"),
+    status: text("status").notNull().default("new"),
+    owner: text("owner").notNull().default("ai_assisted"),
+    agentPaused: boolean("agent_paused").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("ai_sales_avito_conv_org_chat_uidx").on(
+      t.organizationId,
+      t.avitoChatId
+    ),
+    index("ai_sales_avito_conv_org_last_idx").on(
+      t.organizationId,
+      t.lastMessageAt
+    ),
+    check(
+      "ai_sales_avito_conv_chat_type_check",
+      sql`${t.chatType} in ('u2i', 'u2u', 'a2u')`
+    ),
+    check(
+      "ai_sales_avito_conv_status_check",
+      sql`${t.status} in ('new', 'active', 'awaiting_approval', 'paused', 'human', 'closed')`
+    ),
+    check(
+      "ai_sales_avito_conv_owner_check",
+      sql`${t.owner} in ('ai_assisted', 'human')`
+    ),
+    check(
+      "ai_sales_avito_conv_direction_check",
+      sql`${t.lastDirection} is null or ${t.lastDirection} in ('in', 'out')`
+    ),
+  ]
+);
+
+/** Сообщения Avito Messenger (дедуп по avito_message_id). */
+export const aiSalesAvitoMessages = pgTable(
+  "ai_sales_avito_messages",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => aiSalesAvitoConversations.id, { onDelete: "cascade" }),
+    avitoMessageId: text("avito_message_id").notNull(),
+    direction: text("direction").notNull(),
+    authorId: text("author_id"),
+    messageType: text("message_type").notNull().default("text"),
+    textBody: text("text_body"),
+    contentJson: jsonb("content_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    avitoCreatedAt: timestamp("avito_created_at", {
+      withTimezone: true,
+    }).notNull(),
+    isRead: boolean("is_read").notNull().default(false),
+    source: text("source").notNull().default("sync"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ai_sales_avito_msg_org_mid_uidx").on(
+      t.organizationId,
+      t.avitoMessageId
+    ),
+    index("ai_sales_avito_msg_conv_created_idx").on(
+      t.conversationId,
+      t.avitoCreatedAt
+    ),
+    check(
+      "ai_sales_avito_msg_direction_check",
+      sql`${t.direction} in ('in', 'out')`
+    ),
+    check(
+      "ai_sales_avito_msg_source_check",
+      sql`${t.source} in ('sync', 'webhook', 'outbound')`
+    ),
+  ]
+);
+
+/** Дедуп webhook event id от Avito. */
+export const aiSalesAvitoWebhookEvents = pgTable(
+  "ai_sales_avito_webhook_events",
+  {
+    eventId: text("event_id").primaryKey(),
+    organizationId: text("organization_id"),
+    processedAt: timestamp("processed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  }
+);
+
+/**
+ * Библиотека диалогов ИИ-агента (примеры, не факты школы и не Avito-чаты).
+ */
+export const aiSalesDialogCategories = pgTable(
+  "ai_sales_dialog_categories",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("ai_sales_dialog_cat_org_name_uidx").on(
+      t.organizationId,
+      t.name
+    ),
+    index("ai_sales_dialog_cat_org_sort_idx").on(
+      t.organizationId,
+      t.sortOrder
+    ),
+  ]
+);
+
+export const aiSalesDialogExamples = pgTable(
+  "ai_sales_dialog_examples",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    categoryId: text("category_id").references(
+      () => aiSalesDialogCategories.id,
+      { onDelete: "set null" }
+    ),
+    title: text("title").notNull(),
+    situation: text("situation").notNull().default(""),
+    goal: text("goal").notNull().default(""),
+    aiNotes: text("ai_notes").notNull().default(""),
+    /** Стабильный ключ этапа воронки (пока воронки локальные — свободный slug/title). */
+    funnelStageKey: text("funnel_stage_key"),
+    funnelStageTitle: text("funnel_stage_title"),
+    /** draft | active | archived */
+    status: text("status").notNull().default("draft"),
+    isFeatured: boolean("is_featured").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [
+    index("ai_sales_dialog_ex_org_status_idx").on(
+      t.organizationId,
+      t.status
+    ),
+    index("ai_sales_dialog_ex_org_cat_idx").on(
+      t.organizationId,
+      t.categoryId
+    ),
+    index("ai_sales_dialog_ex_org_featured_idx").on(
+      t.organizationId,
+      t.isFeatured
+    ),
+    check(
+      "ai_sales_dialog_ex_status_check",
+      sql`${t.status} in ('draft', 'active', 'archived')`
+    ),
+  ]
+);
+
+export const aiSalesDialogTurns = pgTable(
+  "ai_sales_dialog_turns",
+  {
+    id: text("id").primaryKey(),
+    exampleId: text("example_id")
+      .notNull()
+      .references(() => aiSalesDialogExamples.id, { onDelete: "cascade" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** parent | manager */
+    author: text("author").notNull(),
+    body: text("body").notNull().default(""),
+    isFeatured: boolean("is_featured").notNull().default(false),
+    note: text("note").notNull().default(""),
+    ...timestamps,
+  },
+  (t) => [
+    index("ai_sales_dialog_turn_ex_sort_idx").on(t.exampleId, t.sortOrder),
+    check(
+      "ai_sales_dialog_turn_author_check",
+      sql`${t.author} in ('parent', 'manager')`
+    ),
+  ]
+);
+
 export const schema = {
   organizations,
   users,
@@ -3651,4 +3871,11 @@ export const schema = {
   aiSalesTelegramOperators,
   aiSalesTelegramLinkTokens,
   aiSalesTelegramProcessedUpdates,
+  aiSalesAvitoSettings,
+  aiSalesAvitoConversations,
+  aiSalesAvitoMessages,
+  aiSalesAvitoWebhookEvents,
+  aiSalesDialogCategories,
+  aiSalesDialogExamples,
+  aiSalesDialogTurns,
 };

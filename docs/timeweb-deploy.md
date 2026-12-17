@@ -56,11 +56,17 @@
 | `LIVEKIT_API_SECRET` | для видеозвонков | API secret LiveKit. Только сервер. |
 | `PRIVATE_CALLS_PASSWORD` | для `/private-calls` | Пароль хоста личного приёма (≥24). |
 | `PRIVATE_CALLS_SECRET` | для `/private-calls` | Секрет cookie хоста (≥24). |
-| `AVITO_CLIENT_ID` | для «РНП Авито» | Client ID OAuth-приложения Avito. Только сервер. |
-| `AVITO_CLIENT_SECRET` | для «РНП Авито» | Client secret Avito. Только сервер. |
-| `AVITO_USER_ID` | для «РНП Авито» | Числовой ID пользователя Avito (например `178228957`). Без него sync вернёт «не настроен». |
+| `AVITO_CLIENT_ID` | для «РНП Авито» / ИИ-агент | Client ID OAuth-приложения Avito. Только сервер. |
+| `AVITO_CLIENT_SECRET` | для «РНП Авито» / ИИ-агент | Client secret Avito. Только сервер. |
+| `AVITO_USER_ID` | для «РНП Авито» / ИИ-агент | Числовой ID пользователя Avito (например `178228957`). Без него sync вернёт «не настроен». |
+| `AVITO_WEBHOOK_SECRET` | для ИИ-агент Диалоги | Path-secret webhook Messenger (24–128: `A–Z a–z 0–9 _ -`). |
+| `AVITO_ALLOW_OUTBOUND` | нет | `1` — разрешить ручную отправку в Avito; по умолчанию выкл. |
 | `TELEGRAM_BOT_TOKEN` | для «ИИ-агент → Telegram» | Токен бота от @BotFather. Только сервер. |
 | `TELEGRAM_WEBHOOK_SECRET` | для «ИИ-агент → Telegram» | Случайная строка ≥24 символов; Telegram шлёт её в `X-Telegram-Bot-Api-Secret-Token`. |
+| `TELEGRAM_API_BASE` | для Telegram через EU VPS | `https://185.142.99.247:8443` (egress). |
+| `TELEGRAM_GATEWAY_TOKEN` | для Telegram egress | Bearer из `/etc/neodin-tg-gateway/gateway.env`. |
+| `TELEGRAM_GATEWAY_CA_PEM` | для Telegram egress | PEM self-signed cert шлюза (можно с `\n`). |
+| `TELEGRAM_WEBHOOK_PUBLIC_BASE` | для Telegram ingress | `https://tg-hook.neodinschool.ru` (без path). |
 | `TOCHKA_JWT` / `TOCHKA_CUSTOMER_CODE` / `TOCHKA_MERCHANT_ID` | для оплаты | Эквайринг Точки. TLS к банку чинит `npm start` (сертификаты Минцифры → `NODE_EXTRA_CA_CERTS`), отдельно CA в env не нужны |
 | `NODE_TLS_REJECT_UNAUTHORIZED` | нет | **Не задавать** (и не ставить `0`) |
 
@@ -70,7 +76,9 @@
 
 **Avito на App Platform:** успешный OAuth в консоли Avito или проверка API «вручную» **не** подставляют переменные в процесс `npm start`. Задайте в env **работающего** приложения все три ключа с точными именами выше (`AVITO_USER_ID` — только цифры). После сохранения env **перезапустите** приложение. В разделе «РНП Авито» диагностика показывает, какие ключи видны процессу (без значений секретов). Если sync пишет «не настроен», хотя OAuth в консоли ок — почти всегда не хватает переменной в runtime или не был рестарт.
 
-**Telegram (ИИ-агент):** задайте `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET` (≥24) в env приложения, перезапустите, накатите миграцию `0062_ai_sales_telegram`, затем в Дирекции → ИИ-агент → Telegram нажмите «Зарегистрировать webhook». Пошаговая проверка: `docs/ai-sales-telegram-setup.md`.
+**Telegram (ИИ-агент):** задайте `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (≥24), egress (`TELEGRAM_API_BASE` / `TELEGRAM_GATEWAY_*`) и `TELEGRAM_WEBHOOK_PUBLIC_BASE=https://tg-hook.neodinschool.ru`, перезапустите, накатите `0062_ai_sales_telegram`, затем «Зарегистрировать webhook». DNS `tg-hook` → `185.142.99.247` и ingress на VPS обязательны. Подробнее: `docs/ai-sales-telegram-setup.md`, `infra/telegram-gateway/README.md`.
+
+**Библиотека диалогов ИИ-агента:** после деплоя кода накатите `drizzle/0064_ai_sales_dialog_library.sql` (вручную). UI: Дирекция → ИИ-агент → База знаний → вкладка «Библиотека диалогов».
 
 ## Object Storage (вложения чата и теории)
 

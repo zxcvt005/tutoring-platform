@@ -40,6 +40,13 @@ const IDEMPOTENT_ACTIONS = new Set([
   "createAiSalesTelegramLinkToken",
   "sendAiSalesTelegramTest",
   "registerAiSalesTelegramWebhook",
+  "syncAiSalesAvitoDialogs",
+  "registerAiSalesAvitoWebhook",
+  "sendAiSalesAvitoMessage",
+  "saveAiSalesDialogExample",
+  "deleteAiSalesDialogExample",
+  "upsertAiSalesDialogCategory",
+  "deleteAiSalesDialogCategory",
   "setAttendance",
   "adminRefundLessonPayment",
   "adminAdjustLessonBalance",
@@ -446,6 +453,36 @@ async function handlePlatformAction(
           return m.sendAiSalesTelegramTestAction(db, ctx);
         case "registerAiSalesTelegramWebhook":
           return m.registerAiSalesTelegramWebhookAction(db, ctx);
+        case "getAiSalesAvitoStatus":
+          return m.getAiSalesAvitoStatusAction(db, ctx);
+        case "testAiSalesAvitoConnection":
+          return m.testAiSalesAvitoConnectionAction(db, ctx);
+        case "syncAiSalesAvitoDialogs":
+          return m.syncAiSalesAvitoDialogsAction(db, ctx);
+        case "registerAiSalesAvitoWebhook":
+          return m.registerAiSalesAvitoWebhookAction(db, ctx);
+        case "listAiSalesAvitoDialogs":
+          return m.listAiSalesAvitoDialogsAction(db, ctx);
+        case "getAiSalesAvitoDialog":
+          return m.getAiSalesAvitoDialogAction(db, ctx, p);
+        case "updateAiSalesAvitoDialogControl":
+          return m.updateAiSalesAvitoDialogControlAction(db, ctx, p);
+        case "sendAiSalesAvitoMessage":
+          return m.sendAiSalesAvitoMessageAction(db, ctx, p);
+        case "listAiSalesDialogCategories":
+          return m.listAiSalesDialogCategoriesAction(db, ctx);
+        case "upsertAiSalesDialogCategory":
+          return m.upsertAiSalesDialogCategoryAction(db, ctx, p);
+        case "deleteAiSalesDialogCategory":
+          return m.deleteAiSalesDialogCategoryAction(db, ctx, p);
+        case "listAiSalesDialogExamples":
+          return m.listAiSalesDialogExamplesAction(db, ctx, p);
+        case "getAiSalesDialogExample":
+          return m.getAiSalesDialogExampleAction(db, ctx, p);
+        case "saveAiSalesDialogExample":
+          return m.saveAiSalesDialogExampleAction(db, ctx, p);
+        case "deleteAiSalesDialogExample":
+          return m.deleteAiSalesDialogExampleAction(db, ctx, p);
         case "createQuickAccessLink":
           return m.createQuickAccessLinkAction(db, ctx, p);
         case "reissueQuickAccessLink":

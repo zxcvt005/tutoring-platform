@@ -22,20 +22,26 @@ type TelegramStatusLite = {
   webhook: { matchesExpected: boolean };
 };
 
+type AvitoStatusLite = {
+  env: { configured: boolean };
+  webhook: { matchesExpected: boolean };
+  sync: { conversationCount: number; lastSyncAt: string | null };
+};
+
 export function AiSalesOverviewWorkspace() {
   const [telegram, setTelegram] = useState<TelegramStatusLite | null>(null);
+  const [avito, setAvito] = useState<AvitoStatusLite | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      try {
-        const data = await apiPlatform<TelegramStatusLite>(
-          "getAiSalesTelegramStatus"
-        );
-        if (!cancelled) setTelegram(data);
-      } catch {
-        if (!cancelled) setTelegram(null);
-      }
+      const [tgResult, avResult] = await Promise.allSettled([
+        apiPlatform<TelegramStatusLite>("getAiSalesTelegramStatus"),
+        apiPlatform<AvitoStatusLite>("getAiSalesAvitoStatus"),
+      ]);
+      if (cancelled) return;
+      setTelegram(tgResult.status === "fulfilled" ? tgResult.value : null);
+      setAvito(avResult.status === "fulfilled" ? avResult.value : null);
     })();
     return () => {
       cancelled = true;
@@ -48,12 +54,20 @@ export function AiSalesOverviewWorkspace() {
   const telegramOwnerStatus: IntegrationStatus = telegram?.operator.linked
     ? "connected"
     : "not_connected";
+  const avitoStatus: IntegrationStatus = avito?.env.configured
+    ? avito.webhook.matchesExpected
+      ? "connected"
+      : "error"
+    : "not_connected";
 
   const stats: StatCard[] = [
     {
       label: "Диалоги",
-      value: "—",
-      hint: "Появятся после синхронизации с Авито",
+      value:
+        avito != null ? String(avito.sync.conversationCount) : "—",
+      hint: avito?.sync.lastSyncAt
+        ? `Синхронизация ${new Date(avito.sync.lastSyncAt).toLocaleString("ru-RU")}`
+        : "После синхронизации с Авито",
     },
     {
       label: "Черновики на подтверждении",
@@ -111,7 +125,7 @@ export function AiSalesOverviewWorkspace() {
             Интеграции
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Авито и LLM ещё не подключены. Telegram можно настроить сейчас.
+            Авито: получение диалогов без автоответов. LLM — позже.
           </p>
         </div>
         <ul className="divide-y divide-border/70">
@@ -119,13 +133,24 @@ export function AiSalesOverviewWorkspace() {
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-medium">Авито Messenger API</p>
-                <IntegrationStatusBadge status="not_connected" />
+                <IntegrationStatusBadge status={avitoStatus} />
               </div>
               <p className="text-sm text-muted-foreground">
-                Webhook и ключи API ещё не подключены.
+                {avito?.env.configured
+                  ? avito.webhook.matchesExpected
+                    ? "Ключи есть, webhook совпадает с ожидаемым."
+                    : "Ключи есть — зарегистрируйте webhook и синхронизируйте диалоги."
+                  : "Задайте AVITO_CLIENT_ID / SECRET / USER_ID в env."}
               </p>
             </div>
-            <span className="text-xs text-muted-foreground">Ожидает backend</span>
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link href={`${AI_SALES_AVITO_BASE}/dialogs`} />}
+            >
+              К диалогам
+            </Button>
           </li>
           <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-1">

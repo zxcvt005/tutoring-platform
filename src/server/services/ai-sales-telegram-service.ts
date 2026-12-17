@@ -30,6 +30,7 @@ import {
 import {
   diagnoseTelegramEnv,
   isTelegramConfigured,
+  readTelegramWebhookPublicBase,
   requireTelegramEnv,
 } from "@/server/telegram/env";
 
@@ -147,10 +148,13 @@ export async function getAiSalesTelegramStatus(db: AppDb, ctx: AuthContext) {
   }
 
   const appBaseUrl = getAppBaseUrl();
-  const expectedWebhook =
-    appBaseUrl != null
-      ? `${appBaseUrl.replace(/\/$/, "")}/api/telegram/webhook`
-      : null;
+  const webhookPublicBase = readTelegramWebhookPublicBase();
+  let expectedWebhook: string | null = null;
+  try {
+    expectedWebhook = resolveTelegramWebhookPublicUrl();
+  } catch {
+    expectedWebhook = null;
+  }
 
   return {
     bot: {
@@ -166,6 +170,7 @@ export async function getAiSalesTelegramStatus(db: AppDb, ctx: AuthContext) {
     },
     webhook: {
       appBaseUrlConfigured: Boolean(appBaseUrl),
+      webhookPublicBaseConfigured: Boolean(webhookPublicBase),
       expectedUrl: expectedWebhook,
       registeredUrl: webhookUrl,
       pendingUpdateCount: webhookPendingUpdates,
@@ -333,6 +338,31 @@ export async function sendAiSalesTelegramTest(db: AppDb, ctx: AuthContext) {
   return { ok: true as const };
 }
 
+function resolveTelegramWebhookPublicUrl(): string {
+  // Prefer dedicated ingress origin (EU VPS); fall back to app base.
+  const dedicated = readTelegramWebhookPublicBase();
+  const base = (dedicated || getAppBaseUrl()?.replace(/\/$/, "") || "").replace(
+    /\/+$/,
+    ""
+  );
+  if (!base) {
+    throw validationError(
+      "Задайте TELEGRAM_WEBHOOK_PUBLIC_BASE (например https://tg-hook.neodinschool.ru) или APP_BASE_URL"
+    );
+  }
+  if (/localhost|127\.0\.0\.1/i.test(base)) {
+    throw validationError(
+      "Webhook URL указывает на localhost — Telegram не сможет достучаться. Используйте публичный HTTPS (tg-hook или Timeweb)."
+    );
+  }
+  if (!/^https:\/\//i.test(base)) {
+    throw validationError(
+      "Webhook URL должен начинаться с https://"
+    );
+  }
+  return `${base}/api/telegram/webhook`;
+}
+
 export async function registerAiSalesTelegramWebhook(
   db: AppDb,
   ctx: AuthContext
@@ -340,23 +370,7 @@ export async function registerAiSalesTelegramWebhook(
   requireRoles(ctx, ["director"]);
   void db;
   const cfg = requireTelegramEnv();
-  const base = getAppBaseUrl()?.replace(/\/$/, "");
-  if (!base) {
-    throw validationError(
-      "Задайте APP_BASE_URL (публичный HTTPS URL приложения)"
-    );
-  }
-  if (/localhost|127\.0\.0\.1/i.test(base)) {
-    throw validationError(
-      "APP_BASE_URL указывает на localhost — Telegram не сможет достучаться до webhook. Используйте публичный HTTPS (Timeweb или туннель)."
-    );
-  }
-  if (!/^https:\/\//i.test(base)) {
-    throw validationError(
-      "APP_BASE_URL для webhook Telegram должен начинаться с https://"
-    );
-  }
-  const url = `${base}/api/telegram/webhook`;
+  const url = resolveTelegramWebhookPublicUrl();
   await telegramSetWebhook({
     url,
     secretToken: cfg.webhookSecret,

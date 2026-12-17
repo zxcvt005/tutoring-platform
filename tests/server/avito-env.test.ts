@@ -14,13 +14,15 @@ describe("diagnoseAvitoEnv", () => {
       AVITO_CLIENT_SECRET: "secret-value",
       AVITO_USER_ID: "178228957",
     });
-    expect(diagnosis).toEqual({
+    expect(diagnosis).toMatchObject({
       hasClientId: false,
       hasClientSecret: true,
       hasUserId: true,
       userIdIsNumeric: true,
       configured: false,
       missingKeys: ["AVITO_CLIENT_ID"],
+      hasWebhookSecret: false,
+      allowOutbound: false,
     });
     expect(JSON.stringify(diagnosis)).not.toContain("secret-value");
   });

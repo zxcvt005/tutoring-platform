@@ -161,3 +161,15 @@ export function readTelegramGatewayCaPem(
   if (!raw) return "";
   return raw.includes("\\n") ? raw.replace(/\\n/g, "\n") : raw;
 }
+
+/**
+ * Публичный HTTPS origin, на который Telegram шлёт webhook
+ * (например https://tg-hook.neodinschool.ru). Без path.
+ * Если не задан — используется APP_BASE_URL приложения.
+ */
+export function readTelegramWebhookPublicBase(
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  return stripWrappingQuotes(String(env.TELEGRAM_WEBHOOK_PUBLIC_BASE ?? ""))
+    .replace(/\/+$/, "");
+}

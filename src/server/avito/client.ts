@@ -249,13 +249,14 @@ async function avitoJsonOnce(
       deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
     );
     const token = await fetchAccessTokenUnlocked(cfg, deps);
+    const hasBody = init.body != null && init.body !== "";
     const res = await fetchFn(`${API_BASE}${path}`, {
       ...init,
       headers: {
-        ...(init.headers ?? {}),
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
         Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(hasBody ? { "Content-Type": "application/json" } : {}),
+        ...(init.headers ?? {}),
       },
     });
     const json = await readJsonSafe(res);
@@ -396,6 +397,125 @@ export async function fetchAvitoItemStatsPage(
         limit: input.limit,
         offset: input.offset,
       }),
+    },
+    deps
+  );
+}
+
+/* ─── Messenger API (official OpenAPI paths) ─── */
+
+export async function fetchAvitoMessengerChats(
+  cfg: AvitoEnvConfig,
+  input: {
+    limit?: number;
+    offset?: number;
+    unreadOnly?: boolean;
+    chatTypes?: string;
+  } = {},
+  deps: AvitoClientDeps = {}
+): Promise<unknown> {
+  const qs = new URLSearchParams();
+  qs.set("limit", String(input.limit ?? 50));
+  qs.set("offset", String(input.offset ?? 0));
+  if (input.unreadOnly) qs.set("unread_only", "true");
+  if (input.chatTypes) qs.set("chat_types", input.chatTypes);
+  return avitoJson(
+    cfg,
+    `/messenger/v2/accounts/${cfg.userId}/chats?${qs.toString()}`,
+    { method: "GET" },
+    deps
+  );
+}
+
+export async function fetchAvitoMessengerChat(
+  cfg: AvitoEnvConfig,
+  chatId: string,
+  deps: AvitoClientDeps = {}
+): Promise<unknown> {
+  return avitoJson(
+    cfg,
+    `/messenger/v2/accounts/${cfg.userId}/chats/${encodeURIComponent(chatId)}`,
+    { method: "GET" },
+    deps
+  );
+}
+
+export async function fetchAvitoMessengerMessages(
+  cfg: AvitoEnvConfig,
+  chatId: string,
+  input: { limit?: number; offset?: number } = {},
+  deps: AvitoClientDeps = {}
+): Promise<unknown> {
+  const qs = new URLSearchParams();
+  qs.set("limit", String(input.limit ?? 100));
+  qs.set("offset", String(input.offset ?? 0));
+  return avitoJson(
+    cfg,
+    `/messenger/v3/accounts/${cfg.userId}/chats/${encodeURIComponent(chatId)}/messages/?${qs.toString()}`,
+    { method: "GET" },
+    deps
+  );
+}
+
+export async function sendAvitoMessengerTextMessage(
+  cfg: AvitoEnvConfig,
+  chatId: string,
+  text: string,
+  deps: AvitoClientDeps = {}
+): Promise<unknown> {
+  return avitoJson(
+    cfg,
+    `/messenger/v1/accounts/${cfg.userId}/chats/${encodeURIComponent(chatId)}/messages`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        message: { text },
+        type: "text",
+      }),
+    },
+    deps
+  );
+}
+
+export async function registerAvitoMessengerWebhook(
+  cfg: AvitoEnvConfig,
+  webhookUrl: string,
+  deps: AvitoClientDeps = {}
+): Promise<unknown> {
+  return avitoJson(
+    cfg,
+    `/messenger/v3/webhook`,
+    {
+      method: "POST",
+      body: JSON.stringify({ url: webhookUrl }),
+    },
+    deps
+  );
+}
+
+export async function listAvitoMessengerSubscriptions(
+  cfg: AvitoEnvConfig,
+  deps: AvitoClientDeps = {}
+): Promise<unknown> {
+  return avitoJson(
+    cfg,
+    `/messenger/v1/subscriptions`,
+    { method: "POST" },
+    deps
+  );
+}
+
+export async function unsubscribeAvitoMessengerWebhook(
+  cfg: AvitoEnvConfig,
+  webhookUrl: string,
+  deps: AvitoClientDeps = {}
+): Promise<unknown> {
+  return avitoJson(
+    cfg,
+    `/messenger/v1/webhook/unsubscribe`,
+    {
+      method: "POST",
+      body: JSON.stringify({ url: webhookUrl }),
     },
     deps
   );
