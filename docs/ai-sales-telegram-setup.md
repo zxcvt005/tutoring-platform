@@ -18,11 +18,13 @@ TELEGRAM_WEBHOOK_SECRET=случайная_строка_не_короче_24_с�
 APP_BASE_URL=https://ваш-публичный-https-хост
 ```
 
-`TELEGRAM_WEBHOOK_SECRET` сгенерируйте сами, например:
+`TELEGRAM_WEBHOOK_SECRET` сгенерируйте сами (**только** `A–Z a–z 0–9 _ -`, длина 24–256 — так требует Telegram `secret_token`). Подойдёт:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 ```
+
+Не используйте обычный `base64` (`+`, `/`, `=`) и пароли со спецсимволами — `setWebhook` отклонит секрет.
 
 **Локально:** добавьте в `.env.local`, перезапустите `npm run dev` / `npm run start:local`.  
 **Timeweb:** панель App Platform → Environment → сохранить → **перезапустить** приложение.

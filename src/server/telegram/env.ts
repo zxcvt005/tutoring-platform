@@ -2,6 +2,14 @@ import { validationError } from "@/server/errors";
 
 const TELEGRAM_KEYS = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET"] as const;
 
+/** Telegram Bot API: secret_token — 1–256 символов, только A–Z a–z 0–9 _ - */
+const WEBHOOK_SECRET_RE = /^[A-Za-z0-9_-]+$/;
+const WEBHOOK_SECRET_MIN = 24;
+const WEBHOOK_SECRET_MAX = 256;
+
+/** Типичный вид токена BotFather: digits:payload */
+const BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]+$/;
+
 export type TelegramEnvKey = (typeof TELEGRAM_KEYS)[number];
 
 export type TelegramEnvConfig = {
@@ -14,12 +22,40 @@ export type TelegramEnvDiagnosis = {
   hasBotToken: boolean;
   hasWebhookSecret: boolean;
   webhookSecretLongEnough: boolean;
+  webhookSecretCharsetOk: boolean;
+  botTokenFormatOk: boolean;
   configured: boolean;
   missingKeys: TelegramEnvKey[];
 };
 
 function readEnv(env: NodeJS.ProcessEnv, key: TelegramEnvKey): string {
   return String(env[key] ?? "").trim();
+}
+
+export function isTelegramWebhookSecretFormatOk(secret: string): boolean {
+  return (
+    secret.length >= WEBHOOK_SECRET_MIN &&
+    secret.length <= WEBHOOK_SECRET_MAX &&
+    WEBHOOK_SECRET_RE.test(secret)
+  );
+}
+
+export function assertTelegramWebhookSecretFormat(secret: string): void {
+  if (secret.length < WEBHOOK_SECRET_MIN) {
+    throw validationError(
+      `TELEGRAM_WEBHOOK_SECRET должен быть не короче ${WEBHOOK_SECRET_MIN} символов`
+    );
+  }
+  if (secret.length > WEBHOOK_SECRET_MAX) {
+    throw validationError(
+      `TELEGRAM_WEBHOOK_SECRET должен быть не длиннее ${WEBHOOK_SECRET_MAX} символов`
+    );
+  }
+  if (!WEBHOOK_SECRET_RE.test(secret)) {
+    throw validationError(
+      "TELEGRAM_WEBHOOK_SECRET: только латиница, цифры, _ и - (требование Telegram secret_token). Перегенерируйте, например: node -e \"console.log(require('crypto').randomBytes(24).toString('base64url'))\""
+    );
+  }
 }
 
 export function diagnoseTelegramEnv(
@@ -29,13 +65,21 @@ export function diagnoseTelegramEnv(
   const webhookSecret = readEnv(env, "TELEGRAM_WEBHOOK_SECRET");
   const hasBotToken = botToken.length > 0;
   const hasWebhookSecret = webhookSecret.length > 0;
-  const webhookSecretLongEnough = webhookSecret.length >= 24;
+  const webhookSecretLongEnough = webhookSecret.length >= WEBHOOK_SECRET_MIN;
+  const webhookSecretCharsetOk =
+    hasWebhookSecret && isTelegramWebhookSecretFormatOk(webhookSecret);
+  const botTokenFormatOk = hasBotToken && BOT_TOKEN_RE.test(botToken);
   const missingKeys = TELEGRAM_KEYS.filter((key) => !readEnv(env, key));
   return {
     hasBotToken,
     hasWebhookSecret,
     webhookSecretLongEnough,
-    configured: missingKeys.length === 0 && webhookSecretLongEnough,
+    webhookSecretCharsetOk,
+    botTokenFormatOk,
+    configured:
+      missingKeys.length === 0 &&
+      webhookSecretCharsetOk &&
+      botTokenFormatOk,
     missingKeys: [...missingKeys],
   };
 }
@@ -60,11 +104,13 @@ export function requireTelegramEnv(
       `Telegram-бот не настроен: задайте ${diagnosis.missingKeys.join(", ")}`
     );
   }
-  if (!diagnosis.webhookSecretLongEnough) {
+  const botToken = readEnv(env, "TELEGRAM_BOT_TOKEN");
+  if (!BOT_TOKEN_RE.test(botToken)) {
     throw validationError(
-      "TELEGRAM_WEBHOOK_SECRET должен быть не короче 24 символов"
+      "TELEGRAM_BOT_TOKEN имеет неверный формат (ожидается вид 123456:AA… от BotFather)"
     );
   }
+  assertTelegramWebhookSecretFormat(readEnv(env, "TELEGRAM_WEBHOOK_SECRET"));
   const cfg = readTelegramEnv(env);
   if (!cfg) {
     throw validationError(

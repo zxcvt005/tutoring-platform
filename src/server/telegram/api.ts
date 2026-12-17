@@ -1,8 +1,48 @@
-import { requireTelegramEnv } from "@/server/telegram/env";
-import { validationError } from "@/server/errors";
+import {
+  requireTelegramEnv,
+  assertTelegramWebhookSecretFormat,
+} from "@/server/telegram/env";
+import { serviceUnavailable, validationError } from "@/server/errors";
 
 type TelegramApiOk<T> = { ok: true; result: T };
 type TelegramApiErr = { ok: false; description?: string; error_code?: number };
+
+const TELEGRAM_FETCH_TIMEOUT_MS = 15_000;
+
+function readErrorCode(err: unknown): string {
+  const cause =
+    err instanceof Error && err.cause && typeof err.cause === "object"
+      ? err.cause
+      : err;
+  if (cause && typeof cause === "object" && "code" in cause) {
+    return String((cause as { code?: unknown }).code ?? "");
+  }
+  return "";
+}
+
+function isTlsTransportError(err: unknown): boolean {
+  const code = readErrorCode(err);
+  if (
+    /SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT|CERT_HAS_EXPIRED|ERR_TLS_CERT_ALTNAME_INVALID|DEPTH_ZERO_SELF_SIGNED_CERT/i.test(
+      code
+    )
+  ) {
+    return true;
+  }
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  const causeMessage =
+    err instanceof Error && err.cause instanceof Error
+      ? err.cause.message
+      : "";
+  return /self[- ]signed certificate|unable to verify|certificate chain|unable to get local issuer/i.test(
+    `${message} ${causeMessage}`
+  );
+}
+
+/** Лог без токенов/секретов — только метод и код транспорта. */
+function logTelegramTransport(fields: Record<string, string | boolean>) {
+  console.warn("[telegram-api]", fields);
+}
 
 async function telegramCall<T>(
   method: string,
@@ -10,24 +50,74 @@ async function telegramCall<T>(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<T> {
   const { botToken } = requireTelegramEnv(env);
+  // Токен только в path Bot API; в логи/сообщения клиенту не попадает.
   const url = `https://api.telegram.org/bot${botToken}/${method}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  let data: TelegramApiOk<T> | TelegramApiErr;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TELEGRAM_FETCH_TIMEOUT_MS);
+
+  let res: Response;
   try {
-    data = (await res.json()) as TelegramApiOk<T> | TelegramApiErr;
-  } catch {
-    throw validationError(`Telegram API ${method}: некорректный ответ`);
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+      cache: "no-store",
+    });
+  } catch (err) {
+    const code = readErrorCode(err) || "network_error";
+    if (err instanceof Error && err.name === "AbortError") {
+      logTelegramTransport({ method, kind: "timeout", code: "ABORT" });
+      throw serviceUnavailable(
+        `Telegram API ${method}: таймаут запроса к api.telegram.org`
+      );
+    }
+    if (isTlsTransportError(err)) {
+      logTelegramTransport({
+        method,
+        kind: "tls",
+        code,
+        hasNodeExtraCa: Boolean(env.NODE_EXTRA_CA_CERTS?.trim()),
+      });
+      throw serviceUnavailable(
+        `Telegram API ${method}: ошибка TLS при обращении к api.telegram.org`
+      );
+    }
+    logTelegramTransport({ method, kind: "network", code });
+    throw serviceUnavailable(
+      `Telegram API ${method}: api.telegram.org недоступен (${code})`
+    );
+  } finally {
+    clearTimeout(timer);
   }
-  if (!data.ok) {
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
     throw validationError(
-      `Telegram API ${method}: ${data.description ?? "ошибка"}`
+      `Telegram API ${method}: некорректный ответ (HTTP ${res.status})`
     );
   }
-  return data.result;
+
+  if (!data || typeof data !== "object") {
+    throw validationError(
+      `Telegram API ${method}: некорректный ответ (HTTP ${res.status})`
+    );
+  }
+
+  const payload = data as TelegramApiOk<T> | TelegramApiErr;
+  if (!("ok" in payload) || typeof payload.ok !== "boolean") {
+    throw validationError(
+      `Telegram API ${method}: некорректный ответ (HTTP ${res.status})`
+    );
+  }
+  if (!payload.ok) {
+    throw validationError(
+      `Telegram API ${method}: ${payload.description ?? "ошибка"}`
+    );
+  }
+  return payload.result;
 }
 
 export type TelegramUser = {
@@ -110,6 +200,8 @@ export async function telegramSetWebhook(
   input: { url: string; secretToken: string },
   env: NodeJS.ProcessEnv = process.env
 ): Promise<boolean> {
+  // Telegram принимает только A–Z a–z 0–9 _ -; иначе setWebhook падает.
+  assertTelegramWebhookSecretFormat(input.secretToken);
   return telegramCall(
     "setWebhook",
     {

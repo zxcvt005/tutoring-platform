@@ -14,6 +14,8 @@ import {
   badRequest,
   conflict,
   forbidden,
+  isMissingRelationError,
+  missingRelation,
   notFound,
   validationError,
 } from "@/server/errors";
@@ -96,6 +98,7 @@ export async function getAiSalesTelegramStatus(db: AppDb, ctx: AuthContext) {
   let webhookUrl: string | null = null;
   let webhookPendingUpdates: number | null = null;
   let webhookLastError: string | null = null;
+  let telegramApiError: string | null = null;
 
   if (diagnosis.configured) {
     try {
@@ -105,29 +108,43 @@ export async function getAiSalesTelegramStatus(db: AppDb, ctx: AuthContext) {
       webhookUrl = info.url || null;
       webhookPendingUpdates = info.pending_update_count ?? null;
       webhookLastError = info.last_error_message ?? null;
-    } catch {
+    } catch (err) {
       botUsername = null;
+      telegramApiError =
+        err instanceof Error ? err.message : "Ошибка обращения к Telegram API";
     }
   }
 
-  const operator = await findOperatorForUser(
-    db,
-    ctx.organizationId,
-    ctx.userId
-  );
+  let operator;
+  let pending;
+  try {
+    operator = await findOperatorForUser(
+      db,
+      ctx.organizationId,
+      ctx.userId
+    );
 
-  const [pending] = await db
-    .select()
-    .from(aiSalesTelegramLinkTokens)
-    .where(
-      and(
-        eq(aiSalesTelegramLinkTokens.organizationId, ctx.organizationId),
-        eq(aiSalesTelegramLinkTokens.userId, ctx.userId),
-        isNull(aiSalesTelegramLinkTokens.consumedAt),
-        gt(aiSalesTelegramLinkTokens.expiresAt, new Date())
+    [pending] = await db
+      .select()
+      .from(aiSalesTelegramLinkTokens)
+      .where(
+        and(
+          eq(aiSalesTelegramLinkTokens.organizationId, ctx.organizationId),
+          eq(aiSalesTelegramLinkTokens.userId, ctx.userId),
+          isNull(aiSalesTelegramLinkTokens.consumedAt),
+          gt(aiSalesTelegramLinkTokens.expiresAt, new Date())
+        )
       )
-    )
-    .limit(1);
+      .limit(1);
+  } catch (err) {
+    if (isMissingRelationError(err, "ai_sales_telegram")) {
+      throw missingRelation(
+        "ai_sales_telegram_*",
+        "0062_ai_sales_telegram"
+      );
+    }
+    throw err;
+  }
 
   const appBaseUrl = getAppBaseUrl();
   const expectedWebhook =
@@ -141,8 +158,11 @@ export async function getAiSalesTelegramStatus(db: AppDb, ctx: AuthContext) {
       hasBotToken: diagnosis.hasBotToken,
       hasWebhookSecret: diagnosis.hasWebhookSecret,
       webhookSecretLongEnough: diagnosis.webhookSecretLongEnough,
+      webhookSecretCharsetOk: diagnosis.webhookSecretCharsetOk,
+      botTokenFormatOk: diagnosis.botTokenFormatOk,
       missingKeys: diagnosis.missingKeys,
       username: botUsername,
+      telegramApiError,
     },
     webhook: {
       appBaseUrlConfigured: Boolean(appBaseUrl),

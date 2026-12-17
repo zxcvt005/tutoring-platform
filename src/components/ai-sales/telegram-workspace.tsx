@@ -22,8 +22,11 @@ type TelegramStatus = {
     hasBotToken: boolean;
     hasWebhookSecret: boolean;
     webhookSecretLongEnough: boolean;
+    webhookSecretCharsetOk?: boolean;
+    botTokenFormatOk?: boolean;
     missingKeys: string[];
     username: string | null;
+    telegramApiError?: string | null;
   };
   webhook: {
     appBaseUrlConfigured: boolean;
@@ -155,9 +158,11 @@ export function AiSalesTelegramWorkspace() {
                 <dt className="text-muted-foreground">Webhook secret</dt>
                 <dd className="mt-0.5 font-medium">
                   {status.bot.hasWebhookSecret
-                    ? status.bot.webhookSecretLongEnough
-                      ? "Задан"
-                      : "Слишком короткий (меньше 24)"
+                    ? status.bot.webhookSecretCharsetOk === false
+                      ? "Неверный формат (нужны A–Z a–z 0–9 _ -)"
+                      : status.bot.webhookSecretLongEnough
+                        ? "Задан"
+                        : "Слишком короткий (меньше 24)"
                     : "Не задан"}
                 </dd>
               </div>
@@ -178,21 +183,27 @@ export function AiSalesTelegramWorkspace() {
                 </dd>
               </div>
             </dl>
+            {status.bot.telegramApiError ? (
+              <p className="text-sm text-destructive">
+                {status.bot.telegramApiError}
+              </p>
+            ) : null}
             {!status.bot.configured ? (
               <p className="text-sm text-muted-foreground">
                 Добавьте{" "}
                 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                   TELEGRAM_BOT_TOKEN
                 </code>{" "}
-                и{" "}
+                (вид <code className="text-xs">123456:AA…</code>) и{" "}
                 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                   TELEGRAM_WEBHOOK_SECRET
                 </code>{" "}
-                (≥24 символа) в{" "}
+                (24–256 символов: только латиница, цифры, <code className="text-xs">_-</code>)
+                в env Timeweb /{" "}
                 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                   .env.local
-                </code>{" "}
-                и в env Timeweb, затем перезапустите приложение.
+                </code>
+                , затем перезапустите приложение.
               </p>
             ) : null}
           </section>

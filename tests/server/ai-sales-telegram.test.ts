@@ -86,6 +86,15 @@ describe("ai-sales telegram", () => {
     expect(d.missingKeys).toContain("TELEGRAM_WEBHOOK_SECRET");
   });
 
+  it("rejects webhook secrets with characters Telegram does not allow", () => {
+    process.env.TELEGRAM_BOT_TOKEN = "123:test-token";
+    process.env.TELEGRAM_WEBHOOK_SECRET = `${"a".repeat(20)}+/=`;
+    const d = diagnoseTelegramEnv();
+    expect(d.hasWebhookSecret).toBe(true);
+    expect(d.webhookSecretCharsetOk).toBe(false);
+    expect(d.configured).toBe(false);
+  });
+
   it("verifies webhook secret with timing-safe compare", () => {
     process.env.TELEGRAM_BOT_TOKEN = "123:test-token";
     process.env.TELEGRAM_WEBHOOK_SECRET = "x".repeat(24);
