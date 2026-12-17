@@ -1,6 +1,11 @@
+import https from "node:https";
+import { URL } from "node:url";
 import {
   requireTelegramEnv,
   assertTelegramWebhookSecretFormat,
+  readTelegramApiBase,
+  readTelegramGatewayToken,
+  readTelegramGatewayCaPem,
 } from "@/server/telegram/env";
 import { serviceUnavailable, validationError } from "@/server/errors";
 
@@ -8,6 +13,7 @@ type TelegramApiOk<T> = { ok: true; result: T };
 type TelegramApiErr = { ok: false; description?: string; error_code?: number };
 
 const TELEGRAM_FETCH_TIMEOUT_MS = 15_000;
+const DEFAULT_TELEGRAM_API_BASE = "https://api.telegram.org";
 
 function readErrorCode(err: unknown): string {
   const cause =
@@ -16,6 +22,9 @@ function readErrorCode(err: unknown): string {
       : err;
   if (cause && typeof cause === "object" && "code" in cause) {
     return String((cause as { code?: unknown }).code ?? "");
+  }
+  if (err && typeof err === "object" && "code" in err) {
+    return String((err as { code?: unknown }).code ?? "");
   }
   return "";
 }
@@ -44,32 +53,142 @@ function logTelegramTransport(fields: Record<string, string | boolean>) {
   console.warn("[telegram-api]", fields);
 }
 
+function resolveApiBase(env: NodeJS.ProcessEnv): string {
+  const configured = readTelegramApiBase(env);
+  return configured || DEFAULT_TELEGRAM_API_BASE;
+}
+
+function postTelegramJson(input: {
+  url: string;
+  body?: Record<string, unknown>;
+  gatewayToken: string;
+  caPem: string;
+  timeoutMs: number;
+}): Promise<{ status: number; json: unknown }> {
+  const u = new URL(input.url);
+  if (u.protocol !== "https:") {
+    return Promise.reject(
+      Object.assign(new Error("telegram_api_base_must_be_https"), {
+        code: "INVALID_API_BASE",
+      })
+    );
+  }
+
+  const payload = Buffer.from(
+    JSON.stringify(input.body ?? {}),
+    "utf8"
+  );
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "Content-Length": String(payload.length),
+    Accept: "application/json",
+    Connection: "close",
+  };
+  if (input.gatewayToken) {
+    headers.Authorization = `Bearer ${input.gatewayToken}`;
+  }
+
+  const agentOptions: https.RequestOptions = {
+    hostname: u.hostname,
+    port: u.port ? Number(u.port) : 443,
+    path: `${u.pathname}${u.search}`,
+    method: "POST",
+    headers,
+    servername: u.hostname,
+    timeout: input.timeoutMs,
+  };
+
+  if (input.caPem) {
+    agentOptions.ca = [input.caPem];
+    // Самоподписанный сертификат шлюза: доверяем только переданному CA/cert.
+    agentOptions.rejectUnauthorized = true;
+  }
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(agentOptions, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        let json: unknown;
+        try {
+          json = raw ? JSON.parse(raw) : null;
+        } catch {
+          reject(
+            Object.assign(new Error("invalid_json_response"), {
+              code: "INVALID_JSON",
+              status: res.statusCode ?? 0,
+            })
+          );
+          return;
+        }
+        resolve({ status: res.statusCode ?? 0, json });
+      });
+    });
+    req.on("timeout", () => {
+      req.destroy(
+        Object.assign(new Error("timeout"), { code: "ABORT", name: "AbortError" })
+      );
+    });
+    req.on("error", reject);
+    req.write(payload);
+    req.end();
+  });
+}
+
 async function telegramCall<T>(
   method: string,
   body?: Record<string, unknown>,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<T> {
   const { botToken } = requireTelegramEnv(env);
-  // Токен только в path Bot API; в логи/сообщения клиенту не попадает.
-  const url = `https://api.telegram.org/bot${botToken}/${method}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TELEGRAM_FETCH_TIMEOUT_MS);
+  const apiBase = resolveApiBase(env).replace(/\/+$/, "");
+  const gatewayToken = readTelegramGatewayToken(env);
+  const caPem = readTelegramGatewayCaPem(env);
+  const viaGateway = apiBase !== DEFAULT_TELEGRAM_API_BASE;
 
-  let res: Response;
+  if (viaGateway && !gatewayToken) {
+    throw validationError(
+      "TELEGRAM_API_BASE задан: нужен TELEGRAM_GATEWAY_TOKEN для шлюза"
+    );
+  }
+  if (viaGateway && !caPem) {
+    throw validationError(
+      "TELEGRAM_API_BASE задан: нужен TELEGRAM_GATEWAY_CA_PEM (PEM сертификата шлюза)"
+    );
+  }
+
+  // Токен только в path Bot API; в логи/сообщения клиенту не попадает.
+  const url = `${apiBase}/bot${botToken}/${method}`;
+
+  let status: number;
+  let data: unknown;
   try {
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-      cache: "no-store",
+    const res = await postTelegramJson({
+      url,
+      body,
+      gatewayToken,
+      caPem,
+      timeoutMs: TELEGRAM_FETCH_TIMEOUT_MS,
     });
+    status = res.status;
+    data = res.json;
   } catch (err) {
     const code = readErrorCode(err) || "network_error";
-    if (err instanceof Error && err.name === "AbortError") {
-      logTelegramTransport({ method, kind: "timeout", code: "ABORT" });
+    if (
+      (err instanceof Error && err.name === "AbortError") ||
+      code === "ABORT"
+    ) {
+      logTelegramTransport({
+        method,
+        kind: "timeout",
+        code: "ABORT",
+        viaGateway,
+      });
       throw serviceUnavailable(
-        `Telegram API ${method}: таймаут запроса к api.telegram.org`
+        viaGateway
+          ? `Telegram API ${method}: таймаут запроса через шлюз`
+          : `Telegram API ${method}: таймаут запроса к api.telegram.org`
       );
     }
     if (isTlsTransportError(err)) {
@@ -77,39 +196,51 @@ async function telegramCall<T>(
         method,
         kind: "tls",
         code,
-        hasNodeExtraCa: Boolean(env.NODE_EXTRA_CA_CERTS?.trim()),
+        viaGateway,
+        hasGatewayCa: Boolean(caPem),
       });
       throw serviceUnavailable(
-        `Telegram API ${method}: ошибка TLS при обращении к api.telegram.org`
+        viaGateway
+          ? `Telegram API ${method}: ошибка TLS при обращении к шлюзу`
+          : `Telegram API ${method}: ошибка TLS при обращении к api.telegram.org`
       );
     }
-    logTelegramTransport({ method, kind: "network", code });
+    logTelegramTransport({ method, kind: "network", code, viaGateway });
     throw serviceUnavailable(
-      `Telegram API ${method}: api.telegram.org недоступен (${code})`
+      viaGateway
+        ? `Telegram API ${method}: шлюз недоступен (${code})`
+        : `Telegram API ${method}: api.telegram.org недоступен (${code})`
     );
-  } finally {
-    clearTimeout(timer);
   }
 
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch {
+  if (status === 401 || status === 403) {
+    logTelegramTransport({
+      method,
+      kind: "gateway_auth",
+      code: String(status),
+      viaGateway,
+    });
+    throw serviceUnavailable(
+      `Telegram API ${method}: шлюз отклонил запрос (HTTP ${status})`
+    );
+  }
+
+  if (data === null || data === undefined) {
     throw validationError(
-      `Telegram API ${method}: некорректный ответ (HTTP ${res.status})`
+      `Telegram API ${method}: некорректный ответ (HTTP ${status})`
     );
   }
 
   if (!data || typeof data !== "object") {
     throw validationError(
-      `Telegram API ${method}: некорректный ответ (HTTP ${res.status})`
+      `Telegram API ${method}: некорректный ответ (HTTP ${status})`
     );
   }
 
   const payload = data as TelegramApiOk<T> | TelegramApiErr;
   if (!("ok" in payload) || typeof payload.ok !== "boolean") {
     throw validationError(
-      `Telegram API ${method}: некорректный ответ (HTTP ${res.status})`
+      `Telegram API ${method}: некорректный ответ (HTTP ${status})`
     );
   }
   if (!payload.ok) {

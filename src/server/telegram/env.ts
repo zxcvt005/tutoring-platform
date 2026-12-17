@@ -125,3 +125,39 @@ export function isTelegramConfigured(
 ): boolean {
   return diagnoseTelegramEnv(env).configured;
 }
+
+function stripWrappingQuotes(value: string): string {
+  const v = value.trim();
+  if (
+    (v.startsWith('"') && v.endsWith('"')) ||
+    (v.startsWith("'") && v.endsWith("'"))
+  ) {
+    return v.slice(1, -1).trim();
+  }
+  return v;
+}
+
+/** База Bot API. По умолчанию прямой Telegram; для Timeweb — HTTPS URL шлюза. */
+export function readTelegramApiBase(env: NodeJS.ProcessEnv = process.env): string {
+  return stripWrappingQuotes(String(env.TELEGRAM_API_BASE ?? ""))
+    .replace(/\/+$/, "");
+}
+
+/** Bearer-токен аутентификации Неодин → VPS-шлюз (не путать с TELEGRAM_BOT_TOKEN). */
+export function readTelegramGatewayToken(
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  return stripWrappingQuotes(String(env.TELEGRAM_GATEWAY_TOKEN ?? ""));
+}
+
+/**
+ * PEM сертификата (или CA) шлюза для TLS trust.
+ * В env допускается литерал `\n` вместо переносов строк и обёртка в кавычки.
+ */
+export function readTelegramGatewayCaPem(
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const raw = stripWrappingQuotes(String(env.TELEGRAM_GATEWAY_CA_PEM ?? ""));
+  if (!raw) return "";
+  return raw.includes("\\n") ? raw.replace(/\\n/g, "\n") : raw;
+}

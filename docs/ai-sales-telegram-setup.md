@@ -10,13 +10,24 @@
 
 ## 2. Переменные окружения
 
-Нужны три значения на сервере приложения:
+Нужны значения на сервере приложения:
 
 ```env
 TELEGRAM_BOT_TOKEN=токен_от_BotFather
 TELEGRAM_WEBHOOK_SECRET=случайная_строка_не_короче_24_символов
 APP_BASE_URL=https://ваш-публичный-https-хост
 ```
+
+Если `api.telegram.org` недоступен с Timeweb (timeout), добавьте исходящий шлюз на EU VPS
+(см. `infra/telegram-gateway/`). Входящий webhook по-прежнему на `APP_BASE_URL`:
+
+```env
+TELEGRAM_API_BASE=https://185.142.99.247:8443
+TELEGRAM_GATEWAY_TOKEN=секрет_шлюза
+TELEGRAM_GATEWAY_CA_PEM=-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----
+```
+
+Секреты шлюза не коммитить. Avito и прочие API через шлюз не направлять.
 
 `TELEGRAM_WEBHOOK_SECRET` сгенерируйте сами (**только** `A–Z a–z 0–9 _ -`, длина 24–256 — так требует Telegram `secret_token`). Подойдёт:
 
