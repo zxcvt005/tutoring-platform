@@ -429,7 +429,7 @@ async function consumeLinkToken(
             gt(aiSalesTelegramLinkTokens.expiresAt, new Date())
           )
         )
-        .returning({ id: aiSalesTelegramLinkTokens.id });
+        .returning();
 
       if (claimed.length === 0) {
         return { ok: false as const, reason: "used" as const };
