@@ -13,6 +13,7 @@ export const direkciyaNavItems: CabinetNavItem[] = [
   { href: "/direkciya/baza", label: "База" },
   { href: "/direkciya/probnye-uroki", label: "Пробные уроки" },
   { href: "/direkciya/rnp-avito", label: "РНП Авито" },
+  { href: "/direkciya/ai-agent", label: "ИИ-агент" },
   { href: "/direkciya/rashody", label: "Расходы" },
   { href: "/direkciya/quick-access", label: "Быстрый доступ" },
   { href: "/direkciya/directions", label: "Направления" },

@@ -3473,6 +3473,83 @@ export const rnpAvitoDailyStats = pgTable(
   ]
 );
 
+/**
+ * Привязка Telegram к пользователю платформы (ИИ-отдел продаж).
+ * telegram_user_id / chat_id храним строкой (Telegram bigint).
+ */
+export const aiSalesTelegramOperators = pgTable(
+  "ai_sales_telegram_operators",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    telegramUserId: text("telegram_user_id").notNull(),
+    telegramChatId: text("telegram_chat_id").notNull(),
+    telegramUsername: text("telegram_username"),
+    /** owner | manager — в v1 используем owner */
+    role: text("role").notNull().default("owner"),
+    notificationsEnabled: boolean("notifications_enabled")
+      .notNull()
+      .default(true),
+    linkedAt: timestamp("linked_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("ai_sales_tg_ops_org_user_uidx").on(t.organizationId, t.userId),
+    uniqueIndex("ai_sales_tg_ops_org_tg_uidx").on(
+      t.organizationId,
+      t.telegramUserId
+    ),
+    uniqueIndex("ai_sales_tg_ops_tg_user_uidx").on(t.telegramUserId),
+    index("ai_sales_tg_ops_org_idx").on(t.organizationId),
+    check(
+      "ai_sales_tg_ops_role_check",
+      sql`${t.role} in ('owner', 'manager')`
+    ),
+  ]
+);
+
+/** Одноразовые токены /start для привязки Telegram. В БД — sha256. */
+export const aiSalesTelegramLinkTokens = pgTable(
+  "ai_sales_telegram_link_tokens",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ai_sales_tg_link_token_hash_uidx").on(t.tokenHash),
+    index("ai_sales_tg_link_org_user_idx").on(t.organizationId, t.userId),
+  ]
+);
+
+/** Дедуп update_id от Telegram (at-least-once delivery). */
+export const aiSalesTelegramProcessedUpdates = pgTable(
+  "ai_sales_telegram_processed_updates",
+  {
+    updateId: text("update_id").primaryKey(),
+    processedAt: timestamp("processed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  }
+);
+
 export const schema = {
   organizations,
   users,
@@ -3571,4 +3648,7 @@ export const schema = {
   directorExpenses,
   quickAccessLinks,
   rnpAvitoDailyStats,
+  aiSalesTelegramOperators,
+  aiSalesTelegramLinkTokens,
+  aiSalesTelegramProcessedUpdates,
 };

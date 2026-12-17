@@ -59,6 +59,8 @@
 | `AVITO_CLIENT_ID` | для «РНП Авито» | Client ID OAuth-приложения Avito. Только сервер. |
 | `AVITO_CLIENT_SECRET` | для «РНП Авито» | Client secret Avito. Только сервер. |
 | `AVITO_USER_ID` | для «РНП Авито» | Числовой ID пользователя Avito (например `178228957`). Без него sync вернёт «не настроен». |
+| `TELEGRAM_BOT_TOKEN` | для «ИИ-агент → Telegram» | Токен бота от @BotFather. Только сервер. |
+| `TELEGRAM_WEBHOOK_SECRET` | для «ИИ-агент → Telegram» | Случайная строка ≥24 символов; Telegram шлёт её в `X-Telegram-Bot-Api-Secret-Token`. |
 | `TOCHKA_JWT` / `TOCHKA_CUSTOMER_CODE` / `TOCHKA_MERCHANT_ID` | для оплаты | Эквайринг Точки. TLS к банку чинит `npm start` (сертификаты Минцифры → `NODE_EXTRA_CA_CERTS`), отдельно CA в env не нужны |
 | `NODE_TLS_REJECT_UNAUTHORIZED` | нет | **Не задавать** (и не ставить `0`) |
 
@@ -67,6 +69,8 @@
 **LiveKit на App Platform:** задайте именно `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`. Имена `LIVEKIT_CLOUD_*` код **не** читает (это локальный шаблон отката в `.env.example`). После сохранения env перезапустите приложение. Значения секретов в UI/логи клиента не попадают.
 
 **Avito на App Platform:** успешный OAuth в консоли Avito или проверка API «вручную» **не** подставляют переменные в процесс `npm start`. Задайте в env **работающего** приложения все три ключа с точными именами выше (`AVITO_USER_ID` — только цифры). После сохранения env **перезапустите** приложение. В разделе «РНП Авито» диагностика показывает, какие ключи видны процессу (без значений секретов). Если sync пишет «не настроен», хотя OAuth в консоли ок — почти всегда не хватает переменной в runtime или не был рестарт.
+
+**Telegram (ИИ-агент):** задайте `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET` (≥24) в env приложения, перезапустите, накатите миграцию `0062_ai_sales_telegram`, затем в Дирекции → ИИ-агент → Telegram нажмите «Зарегистрировать webhook». Пошаговая проверка: `docs/ai-sales-telegram-setup.md`.
 
 ## Object Storage (вложения чата и теории)
 

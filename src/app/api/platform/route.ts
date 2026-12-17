@@ -37,6 +37,9 @@ const IDEMPOTENT_ACTIONS = new Set([
   "createBaseLead",
   "createManualTrialLesson",
   "createQuickAccessLink",
+  "createAiSalesTelegramLinkToken",
+  "sendAiSalesTelegramTest",
+  "registerAiSalesTelegramWebhook",
   "setAttendance",
   "adminRefundLessonPayment",
   "adminAdjustLessonBalance",
@@ -431,6 +434,18 @@ async function handlePlatformAction(
           return m.deleteManualExpenseAction(db, ctx, p);
         case "listQuickAccessLinks":
           return m.listQuickAccessLinksAction(db, ctx);
+        case "getAiSalesTelegramStatus":
+          return m.getAiSalesTelegramStatusAction(db, ctx);
+        case "createAiSalesTelegramLinkToken":
+          return m.createAiSalesTelegramLinkTokenAction(db, ctx);
+        case "unlinkAiSalesTelegram":
+          return m.unlinkAiSalesTelegramAction(db, ctx);
+        case "setAiSalesTelegramNotifications":
+          return m.setAiSalesTelegramNotificationsAction(db, ctx, p);
+        case "sendAiSalesTelegramTest":
+          return m.sendAiSalesTelegramTestAction(db, ctx);
+        case "registerAiSalesTelegramWebhook":
+          return m.registerAiSalesTelegramWebhookAction(db, ctx);
         case "createQuickAccessLink":
           return m.createQuickAccessLinkAction(db, ctx, p);
         case "reissueQuickAccessLink":

@@ -2892,6 +2892,71 @@ export async function listQuickAccessLinksAction(
   return { links: await listQuickAccessLinks(db, ctx) };
 }
 
+export async function getAiSalesTelegramStatusAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { getAiSalesTelegramStatus } = await import(
+    "@/server/services/ai-sales-telegram-service"
+  );
+  return getAiSalesTelegramStatus(db, ctx);
+}
+
+export async function createAiSalesTelegramLinkTokenAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { createAiSalesTelegramLinkToken } = await import(
+    "@/server/services/ai-sales-telegram-service"
+  );
+  return createAiSalesTelegramLinkToken(db, ctx);
+}
+
+export async function unlinkAiSalesTelegramAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { unlinkAiSalesTelegram } = await import(
+    "@/server/services/ai-sales-telegram-service"
+  );
+  return unlinkAiSalesTelegram(db, ctx);
+}
+
+export async function setAiSalesTelegramNotificationsAction(
+  db: AppDb,
+  ctx: AuthContext,
+  payload: Record<string, unknown>
+) {
+  const { setAiSalesTelegramNotifications } = await import(
+    "@/server/services/ai-sales-telegram-service"
+  );
+  return setAiSalesTelegramNotifications(
+    db,
+    ctx,
+    Boolean(payload.enabled)
+  );
+}
+
+export async function sendAiSalesTelegramTestAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { sendAiSalesTelegramTest } = await import(
+    "@/server/services/ai-sales-telegram-service"
+  );
+  return sendAiSalesTelegramTest(db, ctx);
+}
+
+export async function registerAiSalesTelegramWebhookAction(
+  db: AppDb,
+  ctx: AuthContext
+) {
+  const { registerAiSalesTelegramWebhook } = await import(
+    "@/server/services/ai-sales-telegram-service"
+  );
+  return registerAiSalesTelegramWebhook(db, ctx);
+}
+
 export async function createQuickAccessLinkAction(
   db: AppDb,
   ctx: AuthContext,
@@ -3629,6 +3694,12 @@ export const platformActions = {
   updateManualExpense: updateManualExpenseAction,
   deleteManualExpense: deleteManualExpenseAction,
   listQuickAccessLinks: listQuickAccessLinksAction,
+  getAiSalesTelegramStatus: getAiSalesTelegramStatusAction,
+  createAiSalesTelegramLinkToken: createAiSalesTelegramLinkTokenAction,
+  unlinkAiSalesTelegram: unlinkAiSalesTelegramAction,
+  setAiSalesTelegramNotifications: setAiSalesTelegramNotificationsAction,
+  sendAiSalesTelegramTest: sendAiSalesTelegramTestAction,
+  registerAiSalesTelegramWebhook: registerAiSalesTelegramWebhookAction,
   createQuickAccessLink: createQuickAccessLinkAction,
   reissueQuickAccessLink: reissueQuickAccessLinkAction,
   disableQuickAccessLink: disableQuickAccessLinkAction,

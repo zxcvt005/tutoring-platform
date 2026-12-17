@@ -111,18 +111,32 @@ describe("cabinet navigation", () => {
     expect(rnpIdx).toBe(trialsIdx + 1);
   });
 
-  it("adds Expenses after RNP Avito in Direkciya", () => {
+  it("adds AI agent after RNP Avito in Direkciya", () => {
     expect(direkciyaNavItems).toContainEqual({
-      href: "/direkciya/rashody",
-      label: "Расходы",
+      href: "/direkciya/ai-agent",
+      label: "ИИ-агент",
     });
     const rnpIdx = direkciyaNavItems.findIndex(
       (i) => i.href === "/direkciya/rnp-avito"
     );
+    const aiAgentIdx = direkciyaNavItems.findIndex(
+      (i) => i.href === "/direkciya/ai-agent"
+    );
+    expect(aiAgentIdx).toBe(rnpIdx + 1);
+  });
+
+  it("adds Expenses after AI agent in Direkciya", () => {
+    expect(direkciyaNavItems).toContainEqual({
+      href: "/direkciya/rashody",
+      label: "Расходы",
+    });
+    const aiAgentIdx = direkciyaNavItems.findIndex(
+      (i) => i.href === "/direkciya/ai-agent"
+    );
     const expensesIdx = direkciyaNavItems.findIndex(
       (i) => i.href === "/direkciya/rashody"
     );
-    expect(expensesIdx).toBe(rnpIdx + 1);
+    expect(expensesIdx).toBe(aiAgentIdx + 1);
   });
 
   it("adds Quick Access after Expenses in Direkciya", () => {
