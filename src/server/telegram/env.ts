@@ -7,8 +7,8 @@ const WEBHOOK_SECRET_RE = /^[A-Za-z0-9_-]+$/;
 const WEBHOOK_SECRET_MIN = 24;
 const WEBHOOK_SECRET_MAX = 256;
 
-/** Типичный вид токена BotFather: digits:payload */
-const BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]+$/;
+/** Токен BotFather: `<digits>:<secret>` без пробелов. */
+const BOT_TOKEN_RE = /^\d+:\S+$/;
 
 export type TelegramEnvKey = (typeof TELEGRAM_KEYS)[number];
 
